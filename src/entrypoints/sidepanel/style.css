@@ -127,3 +127,20 @@ h2 { font-size: 14px; margin: 0 0 8px 0; white-space: nowrap; overflow: hidden; 
 .saved .info { font-size: 11px; color: #6a6f73; margin: 4px 0; }
 .saved .btn { padding: 5px; font-size: 12px; }
 .saved .remove { background: #eee; color: var(--text); }
+
+/* Buttons for every course at once, set apart from the course below */
+.actions.bulk {
+  margin: 0 0 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ddd;
+}
+
+.btn.neon-green {
+  background: #39ff14;
+  color: #111;
+}
+
+.btn.neon-orange {
+  background: #ff6700;
+  color: #111;
+}

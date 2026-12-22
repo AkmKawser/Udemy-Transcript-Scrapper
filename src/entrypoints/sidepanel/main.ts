@@ -245,7 +245,13 @@ async function open(entry: CourseEntry, show = true) {
 
 /** Courses in other tabs carry on: each tab downloads its own. */
 async function startIn(tabId: number, action: 'START' | 'RESUME') {
-  await browser.tabs.sendMessage(tabId, { action, turbo: els.turbo.checked });
+  const reply = await browser.tabs.sendMessage(tabId, { action, turbo: els.turbo.checked });
+  if (reply?.canRead !== false) return;
+  // A tab never yet on screen cannot load videos: show it for a moment
+  const [before] = await browser.tabs.query({ active: true, currentWindow: true });
+  await browser.tabs.update(tabId, { active: true });
+  await ask(tabId, { action: 'UNLOCK' });
+  if (before?.id && before.id !== tabId) await browser.tabs.update(before.id, { active: true });
 }
 
 /**

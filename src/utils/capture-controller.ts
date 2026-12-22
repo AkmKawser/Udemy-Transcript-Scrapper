@@ -14,7 +14,8 @@ import {
 import { getLectureMedia } from './udemy-api';
 
 const WAIT_MS = 60_000; // two courses at once share the connection
-const DOWNLOAD_MS = 120_000;
+const DOWNLOAD_MS = 300_000;
+const SILENT_MS = 30_000; // no data at all for this long
 const PICTURE_PLAYERS = 3; // fetching a picture is mostly waiting for the network
 
 function waitFor(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', start: () => void) {
@@ -69,15 +70,30 @@ async function download(
   // Pause and Stop should not wait for a whole video to arrive
   const watch = setInterval(() => isCancelled() && abort.abort(), 200);
   const limit = setTimeout(() => abort.abort(), DOWNLOAD_MS);
+  let silent = setTimeout(() => abort.abort(), SILENT_MS);
+  const heard = () => {
+    clearTimeout(silent);
+    silent = setTimeout(() => abort.abort(), SILENT_MS);
+  };
   try {
     const response = await fetch(url, { signal: abort.signal });
-    return response.ok ? URL.createObjectURL(await response.blob()) : null;
+    if (!response.ok || !response.body) return null;
+    const reader = response.body.getReader();
+    const parts: BlobPart[] = [];
+    for (;;) {
+      heard();
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value as BlobPart);
+    }
+    return URL.createObjectURL(new Blob(parts, { type: 'video/mp4' }));
   } catch (err) {
     console.info('[Udemy Transcript Scrapper] Searching the video online instead:', err);
     return null;
   } finally {
     clearInterval(watch);
     clearTimeout(limit);
+    clearTimeout(silent);
   }
 }
 
@@ -128,18 +144,23 @@ async function readLecture(
   courseTitle: string,
   lectureId: number,
   onProgress: (percent: number, count: number) => void,
-  isCancelled: () => boolean
+  isCancelled: () => boolean,
+  /** what is being waited for, so a stall can be seen */
+  onStep: (step: string) => void = () => {}
 ): Promise<LectureSlides> {
   const scan = hiddenPlayer();
   const sharp: HTMLVideoElement[] = [];
   let local: string | null = null;
   try {
+    onStep('getting lecture info');
     const { title, videoUrls, scanUrls, scanFile, cues } = await getLectureMedia(courseId, lectureId);
     const cancelled = { title, count: 0, note: null };
 
     // 1. Find when each new picture appears
+    onStep('downloading the video');
     local = await download(scanFile, isCancelled);
     if (isCancelled()) return cancelled;
+    onStep('opening the video');
     await load(scan, local ? [local, ...scanUrls] : scanUrls);
     const duration = scan.duration;
     const timeline = new SlideTimeline();
@@ -154,6 +175,7 @@ async function readLecture(
     unload(scan);
 
     // 2. Take just those pictures at full quality, a few at a time
+    onStep('taking the pictures');
     const images = new Array<string>(shots.length);
     let next = 0;
     let taken = 0;

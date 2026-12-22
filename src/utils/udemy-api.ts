@@ -493,7 +493,11 @@ export const getLectureMedia = async (
   cues: Cue[];
 }> => {
   const url = `https://www.udemy.com/api-2.0/users/me/subscribed-courses/${courseId}/lectures/${lectureId}/?fields%5Blecture%5D=title%2Casset&fields%5Basset%5D=captions%2Cstream_urls%2Cmedia_sources%2Ccourse_is_drmed`;
-  const response = await fetch(url);
+  // A request that never answers would hold the video for ever
+  const limit = () => AbortSignal.timeout(30_000);
+  const response = await fetch(url, { signal: limit() }).catch((err) => {
+    throw err?.name === 'TimeoutError' ? new Error('Udemy did not answer for 30 seconds.') : err;
+  });
   if (!response.ok) throw new Error(`Udemy refused the lecture request (${response.status}).`);
   const data = await response.json();
 
@@ -508,7 +512,7 @@ export const getLectureMedia = async (
   )?.src;
   if (master && document.createElement('video').canPlayType('application/vnd.apple.mpegurl')) {
     try {
-      const playlist = await fetch(master);
+      const playlist = await fetch(master, { signal: limit() });
       if (playlist.ok) {
         const text = await playlist.text();
         const best = bestVariant(text, master);
@@ -530,7 +534,7 @@ export const getLectureMedia = async (
   const caption = captions.find((c) => c.locale_id?.startsWith('en')) || captions[0];
   if (caption?.url) {
     try {
-      const vtt = await fetch(caption.url);
+      const vtt = await fetch(caption.url, { signal: limit() });
       if (vtt.ok) cues = parseVtt(await vtt.text());
     } catch (err) {
       console.info(`[Udemy Transcript Scrapper] Captions unavailable for lecture ${lectureId}:`, err);

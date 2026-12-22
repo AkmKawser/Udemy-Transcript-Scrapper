@@ -10,6 +10,7 @@ import {
 import { buildCourseFiles } from '@/utils/file-generator';
 import { courseFolder, safePath, ROOT_FOLDER } from '@/utils/course-folder';
 import { buildZipBlob, saveBlob } from '@/utils/zip-stream';
+import { unlockMedia } from '@/utils/media-unlock';
 import { captureLecture } from '@/utils/capture-controller';
 import { elapsed, timeLeft, Timing } from '@/utils/timing';
 import { countProgress, overallProgress, isVideo } from '@/utils/progress';
@@ -402,7 +403,6 @@ export default defineContentScript({
           try {
             const result = await navigator.locks.request(`uts-video-${slot}`, async () => {
               if (stopped()) return null;
-              progress(0);
               // A pause frees the slot even if this video never answers
               return Promise.race([
                 captureLecture(
@@ -410,7 +410,8 @@ export default defineContentScript({
                   state.courseTitle.replace(/^Course:\s*/, ''),
                   item.id,
                   progress,
-                  stopped
+                  stopped,
+                  (step) => void report(`${item.title}: ${step}`)
                 ),
                 halted.then(() => null),
               ]);
@@ -565,6 +566,11 @@ export default defineContentScript({
         .then((all) => deleteCoursesExcept(new Set(Object.values(all).map((c) => c.courseId))));
     void cleanup();
 
+    // Ready this tab while it is on screen, for when it is in the background
+    const ready = () => void (document.hidden || unlockMedia());
+    ready();
+    document.addEventListener('visibilitychange', ready);
+
     // --- Message Listeners ---
     browser.runtime.onMessage.addListener(
       (message: MessagePayload, _sender, sendResponse) => {
@@ -587,13 +593,16 @@ export default defineContentScript({
         } else if (message.action === 'START') {
           turbo = message.turbo !== false;
           start();
-          sendResponse({ ok: true });
-          return false;
+          unlockMedia().then((canRead) => sendResponse({ ok: true, canRead }));
+          return true;
         } else if (message.action === 'RESUME') {
           turbo = message.turbo !== false;
           start();
-          sendResponse({ ok: true });
-          return false;
+          unlockMedia().then((canRead) => sendResponse({ ok: true, canRead }));
+          return true;
+        } else if (message.action === 'UNLOCK') {
+          unlockMedia().then((canRead) => sendResponse({ canRead }));
+          return true;
         } else if (message.action === 'CLEANUP') {
           void cleanup();
           sendResponse({ ok: true });
