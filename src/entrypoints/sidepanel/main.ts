@@ -101,6 +101,7 @@ function renderNewCourse(title: string) {
   renderTime();
   els.title.textContent = title || 'Current Course';
   els.badge.textContent = 'READY';
+  els.badge.classList.remove('paused');
   els.fill.style.width = '0%';
   els.count.textContent = '0 / 0';
   els.task.textContent = 'Ready to download this course.';
@@ -138,6 +139,7 @@ function render(state: ProcessingState) {
   if (state.courseTitle) els.title.textContent = state.courseTitle;
   els.task.textContent = state.currentTask;
   els.badge.textContent = state.status.toUpperCase();
+  els.badge.classList.toggle('paused', state.status === 'paused');
   
   // Progress
   const percent = state.totalLectures > 0 
@@ -164,7 +166,31 @@ function render(state: ProcessingState) {
 }
 
 // Button Actions
-async function send(action: 'START' | 'RESUME' | 'PAUSE' | 'STOP') {
+/**
+ * Pause and Stop go to every Udemy course tab, as the one downloading is often
+ * not the one in front.
+ */
+async function halt(action: 'PAUSE' | 'STOP') {
+  const tabs = await browser.tabs.query({ url: '*://www.udemy.com/course/*' });
+  const replies = await Promise.all(
+    tabs.map((tab) => browser.tabs.sendMessage(tab.id!, { action }).catch(() => undefined))
+  );
+  isDifferentCourse = false;
+  // Nothing is downloading (its tab was closed or refreshed): correct what is shown
+  const unhandled =
+    action === 'PAUSE' ? !replies.some((r) => r?.ok) : !replies.some((r) => r !== undefined);
+  if (!unhandled) return;
+  const state = await downloadState.getValue();
+  if (state.status !== 'running' && state.status !== 'paused') return;
+  await downloadState.setValue({
+    ...state,
+    status: action === 'PAUSE' ? 'paused' : 'idle',
+    currentTask: action === 'PAUSE' ? 'Paused by user.' : 'Stopped. Nothing was saved.',
+    runStartedAt: undefined,
+  });
+}
+
+async function send(action: 'START' | 'RESUME') {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   
   // Verify we're on a Udemy course page
@@ -187,5 +213,5 @@ async function send(action: 'START' | 'RESUME' | 'PAUSE' | 'STOP') {
 
 els.start.addEventListener('click', () => send('START'));
 els.resume.addEventListener('click', () => send('RESUME'));
-els.pause.addEventListener('click', () => send('PAUSE'));
-els.stop.addEventListener('click', () => send('STOP'));
+els.pause.addEventListener('click', () => halt('PAUSE'));
+els.stop.addEventListener('click', () => halt('STOP'));

@@ -426,6 +426,11 @@ export default defineContentScript({
           reset().then(() => sendResponse({ ok: true }));
           return true;
         } else if (message.action === 'PAUSE') {
+          // The panel asks every Udemy tab; only the one downloading may answer for it
+          if (!isRunning) {
+            sendResponse({ ok: false });
+            return false;
+          }
           isPaused = true;
           downloadState
             .getValue()

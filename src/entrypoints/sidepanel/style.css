@@ -32,6 +32,8 @@ h2 { font-size: 14px; margin: 0 0 8px 0; white-space: nowrap; overflow: hidden; 
   font-weight: bold;
 }
 
+.badge.paused { background: #ff9800; color: black; }
+
 .progress-container { margin: 12px 0; }
 
 .progress-bar {
