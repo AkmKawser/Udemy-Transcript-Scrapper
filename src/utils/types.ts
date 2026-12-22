@@ -75,7 +75,7 @@ export interface ProcessingState {
   expectedEnd?: number;
 }
 
-export type MessageAction = 'START' | 'PAUSE' | 'RESUME' | 'GET_COURSE_INFO' | 'FETCH_BINARY';
+export type MessageAction = 'START' | 'PAUSE' | 'RESUME' | 'STOP' | 'GET_COURSE_INFO' | 'FETCH_BINARY';
 
 export interface MessagePayload {
   action: MessageAction;

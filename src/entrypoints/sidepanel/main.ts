@@ -21,6 +21,7 @@ const els = {
   start: getElement<HTMLButtonElement>('btn-start'),
   resume: getElement<HTMLButtonElement>('btn-resume'),
   pause: getElement<HTMLButtonElement>('btn-pause'),
+  stop: getElement<HTMLButtonElement>('btn-stop'),
   turbo: getElement<HTMLInputElement>('turbo')
 };
 
@@ -104,6 +105,7 @@ function renderNewCourse(title: string) {
   els.start.classList.remove('hidden');
   els.resume.classList.add('hidden');
   els.pause.classList.add('hidden');
+  els.stop.classList.add('hidden');
 }
 
 // 1. Initial Sync & Render
@@ -144,6 +146,7 @@ function render(state: ProcessingState) {
   els.start.classList.add('hidden');
   els.resume.classList.add('hidden');
   els.pause.classList.add('hidden');
+  els.stop.classList.toggle('hidden', state.status !== 'running' && state.status !== 'paused');
 
   if (state.status === 'running') {
     els.pause.classList.remove('hidden');
@@ -157,7 +160,7 @@ function render(state: ProcessingState) {
 }
 
 // Button Actions
-async function send(action: 'START' | 'RESUME' | 'PAUSE') {
+async function send(action: 'START' | 'RESUME' | 'PAUSE' | 'STOP') {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   
   // Verify we're on a Udemy course page
@@ -181,3 +184,4 @@ async function send(action: 'START' | 'RESUME' | 'PAUSE') {
 els.start.addEventListener('click', () => send('START'));
 els.resume.addEventListener('click', () => send('RESUME'));
 els.pause.addEventListener('click', () => send('PAUSE'));
+els.stop.addEventListener('click', () => send('STOP'));

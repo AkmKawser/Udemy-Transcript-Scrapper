@@ -48,13 +48,35 @@ export default defineContentScript({
     const readVideos = new Set<number>();
     let isPaused = false;
     let isRunning = false;
+    let isStopped = false; // stopping also sets isPaused, which ends the loops
+    let isZipping = false; // too late to stop: the file is being written
 
     // --- Orchestration Logic ---
+
+    /** Throws the download away and returns to the start. */
+    const reset = async () => {
+      lectureResourcesMap.clear();
+      slideNotes.clear();
+      readVideos.clear();
+      timing = {};
+      await save({
+        ...(await downloadState.getValue()),
+        status: 'idle',
+        courseId: null,
+        totalLectures: 0,
+        completedLectures: 0,
+        currentTask: 'Stopped. Nothing was saved.',
+        logs: [],
+        curriculum: [],
+        lastUpdated: Date.now(),
+      });
+    };
 
     const processDownload = async (resume = false) => {
       if (isRunning) return;
       isRunning = true;
       isPaused = false;
+      isStopped = false;
 
       try {
         let state = await downloadState.getValue();
@@ -231,7 +253,6 @@ export default defineContentScript({
             logs,
             lastUpdated: Date.now(),
           });
-          isRunning = false;
           return;
         }
 
@@ -329,6 +350,7 @@ export default defineContentScript({
           lastUpdated: Date.now(),
         });
 
+        isZipping = true;
         await generateZip(
           curriculum,
           state.courseTitle,
@@ -350,6 +372,7 @@ export default defineContentScript({
           lastUpdated: Date.now(),
         });
       } catch (e: any) {
+        if (isStopped) return; // the finally below resets
         console.error(e);
         const latest = await downloadState.getValue();
         await save({
@@ -358,6 +381,8 @@ export default defineContentScript({
           currentTask: `Error: ${e.message}`,
         });
       } finally {
+        if (isStopped) await reset();
+        isZipping = false;
         isRunning = false;
       }
     };
@@ -384,6 +409,20 @@ export default defineContentScript({
           processDownload(true);
           sendResponse({ ok: true });
           return false;
+        } else if (message.action === 'STOP') {
+          if (isZipping) {
+            sendResponse({ ok: false });
+            return false;
+          }
+          isStopped = true;
+          isPaused = true;
+          if (isRunning) {
+            sendResponse({ ok: true });
+            return false;
+          }
+          // Paused, or left over from a closed page
+          reset().then(() => sendResponse({ ok: true }));
+          return true;
         } else if (message.action === 'PAUSE') {
           isPaused = true;
           downloadState
