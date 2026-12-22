@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.9.0 - 2026-12-23
+- Each course is saved as **one zip**, `Downloads/Udemy Download/<course>.zip`, instead of many separate files.
+
 ## 1.8.1 - 2026-12-23
 - **Resume** no longer hangs on "Resuming..." when a request from before the pause never answers.
 
