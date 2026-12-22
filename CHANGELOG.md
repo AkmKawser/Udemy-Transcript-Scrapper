@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.10.0 - 2026-12-23
+- **Several courses can download at once**, each in its own Udemy tab, with its own progress, Pause and Stop. Turbo's 4 videos are shared between them.
+
 ## 1.9.0 - 2026-12-23
 - Each course is saved as **one zip**, `Downloads/Udemy Download/<course>.zip`, instead of many separate files.
 
