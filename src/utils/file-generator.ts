@@ -1,8 +1,13 @@
 import { fileLink } from './file-link';
 import { AsyncZippable } from 'fflate';
-import { buildZipBlob, saveBlob, ZipEntry } from './zip-stream';
 import { UdemyCurriculumItem, DownloadedResource } from './types';
 import { sanitizeFileName, stringToBuffer } from './helpers';
+
+export interface CourseFile {
+  path: string; // inside the course's folder
+  data: Uint8Array | Blob;
+  lectureId?: number; // not set for the files covering the whole course
+}
 
 function deduplicateZipPath(zipData: AsyncZippable, dir: string, fileName: string): string {
   let candidate = fileName;
@@ -21,22 +26,20 @@ function deduplicateZipPath(zipData: AsyncZippable, dir: string, fileName: strin
 }
 
 /**
- * Generates a ZIP file containing individual transcript files and lecture resources
- * organized by chapter, plus a merged full transcript file.
- * @param curriculum - Array of curriculum items with markdown content
- * @param courseTitle - The course title for file naming
- * @param resourcesByLecture - Map of lectureId -> downloaded resources (files & external links)
- * @returns Promise that resolves when ZIP is generated and download triggered
+ * Lays a course out as files: a folder per chapter and lecture with its note and
+ * attached files, plus a merged full transcript. Names do not depend on which
+ * lectures are ready, so files can be written one lecture at a time.
  */
-export const generateZip = async (
+export const buildCourseFiles = (
   curriculum: UdemyCurriculumItem[],
   courseTitle: string,
   resourcesByLecture?: Map<number, DownloadedResource[]>,
   slideNotes?: Map<number, Blob>,
   skippedSlides: string[] = []
-): Promise<void> => {
+): CourseFile[] => {
   const zipData: AsyncZippable = {};
-  const noteEntries: ZipEntry[] = [];
+  const noteEntries: CourseFile[] = [];
+  const owners = new Map<string, number>();
   const cleanTitle = sanitizeFileName(courseTitle);
 
   let mergedContent = `# ${courseTitle}\n\n`;
@@ -49,14 +52,15 @@ export const generateZip = async (
       chapterCount++;
       lectureCount = 0; // Reset lecture count per chapter
       const safeTitle = sanitizeFileName(item.title);
-      currentChapterDir = `${String(chapterCount).padStart(2, '0')}_${safeTitle}`;
+      currentChapterDir = `${String(chapterCount).padStart(2, '0')}_${safeTitle.substring(0, 40).trim()}`;
       mergedContent += `\n\n## ${chapterCount}. ${item.title}\n\n`;
-    } else if (item.type === 'lecture' && item.markdownContent) {
+    } else if (item.type === 'lecture') {
       lectureCount++;
+      if (!item.markdownContent) continue;
       const lecturePrefix = String(lectureCount).padStart(2, '0');
       const safeTitle = sanitizeFileName(item.title);
       // One folder per lecture; the name is kept short for Windows path limits
-      const lectureName = `${lecturePrefix}_${safeTitle.substring(0, 60).trim()}`;
+      const lectureName = `${lecturePrefix}_${safeTitle.substring(0, 50).trim()}`;
       const lectureDir = `${currentChapterDir}/${lectureName}`;
 
       let lectureMarkdown = item.markdownContent;
@@ -78,7 +82,8 @@ export const generateZip = async (
 
             const finalResFileName = deduplicateZipPath(zipData, lectureDir, rawPrefixed);
             // Store binary resources with level: 0 (pass-through) to avoid slow re-compression of PDFs/ZIPs
-            zipData[`${lectureDir}/${finalResFileName}`] = [res.data, { level: 0 }];
+            zipData[`${lectureDir}/${finalResFileName}`] = res.data;
+            owners.set(`${lectureDir}/${finalResFileName}`, item.id);
 
             const titleNote =
               res.title && res.title.trim() !== res.filename.trim() ? ` (${res.title.trim()})` : '';
@@ -107,9 +112,14 @@ export const generateZip = async (
       const notePath = `${lectureDir}/${lectureName}.md`;
       const slideNote = slideNotes?.get(item.id);
       if (slideNote) {
-        noteEntries.push({ path: notePath, data: new Blob([slideNote, attachedResources]) });
+        noteEntries.push({
+          path: notePath,
+          data: new Blob([slideNote, attachedResources]),
+          lectureId: item.id,
+        });
       } else {
         zipData[notePath] = stringToBuffer(lectureMarkdown);
+        owners.set(notePath, item.id);
       }
 
       // Append to merged file
@@ -126,10 +136,10 @@ export const generateZip = async (
     );
   }
 
-  const entries: ZipEntry[] = Object.entries(zipData).map(([path, value]) =>
-    Array.isArray(value)
-      ? { path, data: value[0] as Uint8Array, store: true }
-      : { path, data: value as Uint8Array }
-  );
-  saveBlob(await buildZipBlob([...entries, ...noteEntries]), `${cleanTitle}_Transcripts.zip`);
+  const files = Object.entries(zipData).map(([path, data]) => ({
+    path,
+    data: data as Uint8Array,
+    lectureId: owners.get(path),
+  }));
+  return [...files, ...noteEntries];
 };

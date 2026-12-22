@@ -7,7 +7,8 @@ import {
   fetchLectureContent,
   fetchLectureResources,
 } from '@/utils/udemy-api';
-import { generateZip } from '@/utils/file-generator';
+import { buildCourseFiles } from '@/utils/file-generator';
+import { saveToFolder, courseFolder, ROOT_FOLDER } from '@/utils/course-folder';
 import { captureLecture } from '@/utils/capture-controller';
 import { elapsed, timeLeft, Timing } from '@/utils/timing';
 import { countProgress, overallProgress, isVideo } from '@/utils/progress';
@@ -106,7 +107,7 @@ export default defineContentScript({
     let isPaused = false;
     let isRunning = false;
     let isStopped = false; // stopping also sets isPaused, which ends the loops
-    let isZipping = false; // too late to stop: the file is being written
+    let isZipping = false; // too late to stop: the last files are being written
     let isOffline = false;
     let hasRun = false; // false again after a refresh
 
@@ -118,6 +119,23 @@ export default defineContentScript({
     };
     const pausedBecause = () =>
       isOffline ? 'Internet connection lost. Press Resume when it is back.' : 'Paused by user.';
+
+    /** Writes one finished lecture's files, so they are there before the course is done. */
+    const writeLecture = async (
+      curriculum: ProcessingState['curriculum'],
+      courseTitle: string,
+      lectureId: number
+    ) => {
+      const files = buildCourseFiles(curriculum, courseTitle, lectureResourcesMap, slideNotes);
+      for (const file of files.filter((f) => f.lectureId === lectureId)) {
+        try {
+          await saveToFolder(courseFolder(courseTitle), file.path, file.data);
+        } catch (err) {
+          // Everything is written again when the course completes
+          console.info('[Udemy Transcript Scrapper] File not written yet:', err);
+        }
+      }
+    };
 
     // --- Orchestration Logic ---
 
@@ -288,6 +306,7 @@ export default defineContentScript({
                 });
               }
               completedLectures++;
+              await writeLecture(curriculum, state.courseTitle, item.id);
 
               if (!isPaused) {
                 await save({
@@ -382,7 +401,10 @@ export default defineContentScript({
                   video: { note: result.note, blank: !result.count },
                 });
                 readVideos.add(item.id);
-                if (result.note) slideNotes.set(item.id, result.note);
+                if (result.note) {
+                  slideNotes.set(item.id, result.note);
+                  await writeLecture(curriculum, state.courseTitle, item.id);
+                }
                 if (!result.count) skipped[pos] = `${item.title}: the picture was blank.`;
               } catch (err: any) {
                 if (connectionLost()) break;
@@ -420,19 +442,22 @@ export default defineContentScript({
           status: 'running',
           curriculum,
           completedLectures,
-          currentTask: 'Zipping transcripts and resources...',
+          currentTask: 'Writing the course files...',
           logs,
           lastUpdated: Date.now(),
         });
 
         isZipping = true;
-        await generateZip(
+        const folder = courseFolder(state.courseTitle);
+        for (const file of buildCourseFiles(
           curriculum,
           state.courseTitle,
           lectureResourcesMap,
           slideNotes,
           skippedSlides
-        );
+        )) {
+          await saveToFolder(folder, file.path, file.data);
+        }
 
         // Mark as completed
         await save({
@@ -441,8 +466,8 @@ export default defineContentScript({
           curriculum,
           completedLectures,
           currentTask: skippedSlides.length
-            ? `Download finished. ${skippedSlides.length} video(s) without slides, see _skipped.md`
-            : 'Download finished, slides included.',
+            ? `Saved in Downloads/${ROOT_FOLDER}/${folder}. ${skippedSlides.length} video(s) without slides, see _skipped.md`
+            : `Saved in Downloads/${ROOT_FOLDER}/${folder}, slides included.`,
           logs,
           lastUpdated: Date.now(),
         });
