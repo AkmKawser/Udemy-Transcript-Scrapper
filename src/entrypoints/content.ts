@@ -53,7 +53,8 @@ export default defineContentScript({
       writing = writing.then(async () => { await navigator.locks.request('uts-history', async () => {
         const all = await courseHistory.getValue();
         const before = all[courseId];
-        const completed = state.status === 'completed';
+        // With pictures still missing, the course stays open to be continued
+        const completed = state.status === 'completed' && !state.incomplete;
         await courseHistory.setValue({
           ...all,
           [courseId]: {
@@ -385,7 +386,53 @@ export default defineContentScript({
           });
         };
 
+        // Videos that failed for a reason that may pass
+        const missing = new Set<any>();
+
         // A slot is one of the videos the computer reads at a time, whichever course
+        const readVideo = async (item: (typeof videos)[number], pos: number, slot: number) => {
+          let lastPercent = -10;
+          const progress = (percent: number) => {
+            if (stopped()) return;
+            videoShares.set(item.id, percent / 100);
+            if (percent - lastPercent < 10) return;
+            lastPercent = percent;
+            void report(`${item.title} (${percent}%)`);
+          };
+          try {
+            const result = await navigator.locks.request(`uts-video-${slot}`, async () => {
+              if (stopped()) return null;
+              progress(0);
+              // A pause frees the slot even if this video never answers
+              return Promise.race([
+                captureLecture(
+                  courseId,
+                  state.courseTitle.replace(/^Course:\s*/, ''),
+                  item.id,
+                  progress,
+                  stopped
+                ),
+                halted.then(() => null),
+              ]);
+            });
+            if (!result || stopped()) return;
+            await saveLecture(courseId, item.id, {
+              video: { note: result.note, blank: !result.count },
+            });
+            readVideos.add(item.id);
+            failedVideos.delete(item.id);
+            missing.delete(item);
+            if (result.note) slideNotes.set(item.id, result.note);
+            skipped[pos] = result.count ? '' : `${item.title}: the picture was blank.`;
+          } catch (err: any) {
+            if (stopped() || connectionLost()) return;
+            console.info('[Udemy Transcript Scrapper] Slides skipped:', item.title, err);
+            skipped[pos] = `${item.title}: ${err.message}`;
+            failedVideos.add(item.id);
+            if (!String(err.message).includes('copy protected')) missing.add(item);
+          }
+        };
+
         const slideWorker = async (_: unknown, slot: number) => {
           while (!stopped()) {
             const pos = nextVideo++;
@@ -393,45 +440,8 @@ export default defineContentScript({
             const item = videos[pos];
             // Kept from an earlier run
             if (skippedBlank.has(item.id)) skipped[pos] = `${item.title}: the picture was blank.`;
-            if (!readVideos.has(item.id)) {
-              let lastPercent = -10;
-              const progress = (percent: number) => {
-                if (stopped()) return;
-                videoShares.set(item.id, percent / 100);
-                if (percent - lastPercent < 10) return;
-                lastPercent = percent;
-                void report(`${item.title} (${percent}%)`);
-              };
-              try {
-                const result = await navigator.locks.request(`uts-video-${slot}`, async () => {
-                  if (stopped()) return null;
-                  progress(0);
-                  // A pause frees the slot even if this video never answers
-                  return Promise.race([
-                    captureLecture(
-                      courseId,
-                      state.courseTitle.replace(/^Course:\s*/, ''),
-                      item.id,
-                      progress,
-                      stopped
-                    ),
-                    halted.then(() => null),
-                  ]);
-                });
-                if (!result || stopped()) break;
-                await saveLecture(courseId, item.id, {
-                  video: { note: result.note, blank: !result.count },
-                });
-                readVideos.add(item.id);
-                if (result.note) slideNotes.set(item.id, result.note);
-                if (!result.count) skipped[pos] = `${item.title}: the picture was blank.`;
-              } catch (err: any) {
-                if (stopped() || connectionLost()) break;
-                console.info('[Udemy Transcript Scrapper] Slides skipped:', item.title, err);
-                skipped[pos] = `${item.title}: ${err.message}`;
-                failedVideos.add(item.id);
-              }
-            }
+            if (!readVideos.has(item.id)) await readVideo(item, pos, slot);
+            if (stopped()) break;
             if (videoShares.has(item.id)) videoShares.set(item.id, 1);
             videosDone++;
             await report(item.title);
@@ -440,6 +450,13 @@ export default defineContentScript({
 
         const slideWorkers = Array.from({ length: turbo ? TURBO_VIDEOS : 1 }, slideWorker);
         await Promise.race([Promise.all(slideWorkers), halted]);
+
+        // Once more, one at a time, so they do not compete with each other
+        for (const item of [...missing]) {
+          if (stopped()) break;
+          await report(`Trying again: ${item.title}`);
+          await Promise.race([readVideo(item, videos.indexOf(item), 0), halted]);
+        }
         const skippedSlides = skipped.filter(Boolean);
 
         if (isPaused) {
@@ -492,15 +509,19 @@ export default defineContentScript({
         await save({
           ...state,
           status: 'completed',
+          incomplete: missing.size,
           curriculum,
           completedLectures,
-          currentTask: skippedSlides.length
-            ? `Saved as ${savedAt}. ${skippedSlides.length} video(s) without slides, see _skipped.md`
-            : `Saved as ${savedAt}, slides included.`,
+          currentTask: missing.size
+            ? `Saved as ${savedAt}, but ${missing.size} video(s) have no pictures. Press Continue Download to try only those; a new zip is made.`
+            : skippedSlides.length
+              ? `Saved as ${savedAt}. ${skippedSlides.length} video(s) without slides, see _skipped.md`
+              : `Saved as ${savedAt}, slides included.`,
           logs,
           lastUpdated: Date.now(),
         });
-        await deleteCourse(courseId); // the zip has it now
+        // The zip has it all now; otherwise what was read is kept for the next try
+        if (!missing.size) await deleteCourse(courseId);
       } catch (e: any) {
         if (isStopped) return; // the finally below resets
         if (!myCourseId || orphaned()) return;

@@ -131,7 +131,8 @@ async function labelStart() {
   const entry = info?.courseId ? (await courseHistory.getValue())[info.courseId] : undefined;
   if (!entry || entry.completed || !entry.done) return;
   els.start.textContent = 'Continue Download';
-  els.task.textContent = `${entry.done} of ${entry.total} lectures already saved.`;
+  // A finished run with pictures missing keeps its own message
+  if (!shown?.incomplete) els.task.textContent = `${entry.done} of ${entry.total} lectures already saved.`;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '') {

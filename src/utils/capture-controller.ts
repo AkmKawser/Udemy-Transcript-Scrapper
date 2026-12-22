@@ -13,7 +13,7 @@ import {
 } from './slide-capture';
 import { getLectureMedia } from './udemy-api';
 
-const WAIT_MS = 30_000;
+const WAIT_MS = 60_000; // two courses at once share the connection
 const DOWNLOAD_MS = 120_000;
 const PICTURE_PLAYERS = 3; // fetching a picture is mostly waiting for the network
 

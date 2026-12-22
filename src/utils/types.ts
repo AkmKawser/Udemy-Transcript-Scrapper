@@ -72,6 +72,8 @@ export interface ProcessingState {
   lastUpdated: number;
   /** time spent in earlier runs, start of this run, and the estimated finish */
   elapsedMs?: number;
+  /** videos whose pictures could not be read, though trying later may work */
+  incomplete?: number;
   runStartedAt?: number;
   expectedEnd?: number;
 }
