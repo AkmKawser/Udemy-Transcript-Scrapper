@@ -34,7 +34,11 @@ let shown: ProcessingState | null = null; // the state whose clock is on screen
 
 function renderTime() {
   if (!shown?.elapsedMs && !shown?.runStartedAt) {
-    els.time.textContent = '';
+    // A running download without a clock comes from an older copy still loaded in the tab
+    els.time.textContent =
+      shown?.status === 'running'
+        ? 'No timer: after this download, reload the extension and refresh Udemy.'
+        : '';
     return;
   }
   const now = Date.now();

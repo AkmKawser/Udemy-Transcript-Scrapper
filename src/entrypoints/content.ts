@@ -331,7 +331,9 @@ export default defineContentScript({
             ...state,
             status: 'paused',
             curriculum,
-            completedLectures,
+            // still counting videos, as while running
+            totalLectures: videos.length,
+            completedLectures: videosDone,
             currentTask: 'Paused by user.',
             logs,
             lastUpdated: Date.now(),
