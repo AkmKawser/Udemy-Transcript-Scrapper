@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1 - 2026-12-23
+- Videos that fail to load are **tried again**, one at a time, and get longer to load.
+- If some still have no pictures, the saved progress is **kept**: **Continue Download** reads only those and makes a new zip. Before, the progress was deleted.
+
 ## 1.11.0 - 2026-12-23
 - Courses under **Also downloading** show the time passed and the estimated time left.
 - **Start all** resumes paused and unfinished courses and starts the ones open in Udemy tabs; **Pause all** pauses every running course.
