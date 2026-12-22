@@ -1,6 +1,6 @@
 import { defineContentScript, browser } from '#imports';
 import { downloadState } from '@/utils/storage';
-import { MessagePayload, DownloadedResource } from '@/utils/types';
+import { MessagePayload, DownloadedResource, ProcessingState } from '@/utils/types';
 import {
   getCourseId,
   fetchCurriculum,
@@ -9,6 +9,7 @@ import {
 } from '@/utils/udemy-api';
 import { generateZip } from '@/utils/file-generator';
 import { captureLecture } from '@/utils/capture-controller';
+import { elapsed, timeLeft, Timing } from '@/utils/timing';
 
 const CONCURRENCY = 5;
 // Each video being read takes memory and bandwidth
@@ -26,6 +27,23 @@ export default defineContentScript({
     const lectureResourcesMap = new Map<number, DownloadedResource[]>();
     const slideNotes = new Map<number, Blob>();
     let turbo = true;
+    let timing: Timing & { expectedEnd?: number } = {};
+
+    /** Saves the state with the clock, which only runs while downloading. */
+    const save = (next: ProcessingState) => {
+      const now = Date.now();
+      if (next.status === 'running') {
+        timing.runStartedAt ??= now;
+      } else {
+        timing = { elapsedMs: elapsed(timing, now) };
+      }
+      return downloadState.setValue({
+        ...next,
+        elapsedMs: timing.elapsedMs,
+        runStartedAt: timing.runStartedAt,
+        expectedEnd: timing.expectedEnd,
+      });
+    };
     // Videos already read, so a resume does not read them again
     const readVideos = new Set<number>();
     let isPaused = false;
@@ -52,10 +70,11 @@ export default defineContentScript({
           lectureResourcesMap.clear();
           slideNotes.clear();
           readVideos.clear();
+          timing = {};
           const courseId = currentCourseId;
           const courseTitle = document.title.split('|')[0].trim();
 
-          await downloadState.setValue({
+          await save({
             ...state,
             status: 'running',
             courseId,
@@ -78,15 +97,16 @@ export default defineContentScript({
             curriculum,
             lastUpdated: Date.now(),
           };
-          await downloadState.setValue(state);
+          await save(state);
         } else {
+          timing = { elapsedMs: state.elapsedMs };
           state = {
             ...state,
             totalLectures: state.curriculum.filter((i) => i.type === 'lecture').length,
             status: 'running',
             currentTask: 'Resuming...',
           };
-          await downloadState.setValue(state);
+          await save(state);
         }
 
         const courseId = state.courseId;
@@ -177,7 +197,7 @@ export default defineContentScript({
               completedLectures++;
 
               if (!isPaused) {
-                await downloadState.setValue({
+                await save({
                   ...state,
                   status: 'running',
                   curriculum,
@@ -202,7 +222,7 @@ export default defineContentScript({
         await Promise.all(workers);
 
         if (isPaused) {
-          await downloadState.setValue({
+          await save({
             ...state,
             status: 'paused',
             curriculum,
@@ -222,10 +242,17 @@ export default defineContentScript({
         const skipped: string[] = []; // by position, so the list follows the course
         let videosDone = 0;
         let nextVideo = 0;
+        // Share of each video read in this run, to estimate the time left
+        const toRead = videos.filter((v) => !readVideos.has(v.id)).length;
+        const read = new Map<number, number>();
+        const slidesStarted = Date.now();
 
         const report = async (note: string) => {
           if (isPaused) return;
-          await downloadState.setValue({
+          const work = [...read.values()].reduce((sum, share) => sum + share, 0);
+          const left = timeLeft(Date.now() - slidesStarted, work, toRead);
+          timing.expectedEnd = left === undefined ? undefined : Date.now() + left;
+          await save({
             ...state,
             status: 'running',
             curriculum,
@@ -244,9 +271,10 @@ export default defineContentScript({
             const item = videos[pos];
             // Kept from before a pause
             if (!readVideos.has(item.id)) {
-              let lastPercent = -20;
+              let lastPercent = -10;
               const progress = (percent: number) => {
-                if (percent - lastPercent < 20) return;
+                read.set(item.id, percent / 100);
+                if (percent - lastPercent < 10) return;
                 lastPercent = percent;
                 void report(`${item.title} (${percent}%)`);
               };
@@ -268,6 +296,7 @@ export default defineContentScript({
                 skipped[pos] = `${item.title}: ${err.message}`;
               }
             }
+            if (read.has(item.id)) read.set(item.id, 1);
             videosDone++;
             await report(item.title);
           }
@@ -277,7 +306,7 @@ export default defineContentScript({
         const skippedSlides = skipped.filter(Boolean);
 
         if (isPaused) {
-          await downloadState.setValue({
+          await save({
             ...state,
             status: 'paused',
             curriculum,
@@ -290,7 +319,7 @@ export default defineContentScript({
         }
 
         // --- Finalization ---
-        await downloadState.setValue({
+        await save({
           ...state,
           status: 'running',
           curriculum,
@@ -309,7 +338,7 @@ export default defineContentScript({
         );
 
         // Mark as completed
-        await downloadState.setValue({
+        await save({
           ...state,
           status: 'completed',
           curriculum,
@@ -323,7 +352,7 @@ export default defineContentScript({
       } catch (e: any) {
         console.error(e);
         const latest = await downloadState.getValue();
-        await downloadState.setValue({
+        await save({
           ...latest,
           status: 'error',
           currentTask: `Error: ${e.message}`,
@@ -360,7 +389,7 @@ export default defineContentScript({
           downloadState
             .getValue()
             .then((s) =>
-              downloadState.setValue({
+              save({
                 ...s,
                 status: 'paused',
                 currentTask: 'Paused by user.',

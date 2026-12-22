@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { downloadState } from '@/utils/storage';
 import { ProcessingState } from '@/utils/types';
+import { elapsed, formatDuration } from '@/utils/timing';
 
 // Helper for safe element retrieval
 function getElement<T extends HTMLElement>(id: string): T {
@@ -16,6 +17,7 @@ const els = {
   fill: getElement<HTMLElement>('fill'),
   count: getElement<HTMLElement>('count'),
   task: getElement<HTMLElement>('task'),
+  time: getElement<HTMLElement>('time'),
   start: getElement<HTMLButtonElement>('btn-start'),
   resume: getElement<HTMLButtonElement>('btn-resume'),
   pause: getElement<HTMLButtonElement>('btn-pause'),
@@ -27,6 +29,29 @@ els.turbo.addEventListener('change', () => localStorage.setItem('turbo', els.tur
 
 let activeTabCourseTitle = '';
 let isDifferentCourse = false;
+let shown: ProcessingState | null = null; // the state whose clock is on screen
+
+function renderTime() {
+  if (!shown?.elapsedMs && !shown?.runStartedAt) {
+    els.time.textContent = '';
+    return;
+  }
+  const now = Date.now();
+  const passed = formatDuration(elapsed(shown, now));
+  if (shown.status === 'running') {
+    const left = !shown.expectedEnd
+      ? 'estimating time left…'
+      : shown.expectedEnd - now < 1000
+        ? 'almost done'
+        : `about ${formatDuration(shown.expectedEnd - now)} left`;
+    els.time.textContent = `Time passed ${passed} · ${left}`;
+  } else if (shown.status === 'completed') {
+    els.time.textContent = `Finished in ${passed}`;
+  } else {
+    els.time.textContent = `Time passed ${passed}`;
+  }
+}
+setInterval(renderTime, 1000);
 
 async function syncWithActiveTab() {
   try {
@@ -67,6 +92,8 @@ async function syncWithActiveTab() {
 }
 
 function renderNewCourse(title: string) {
+  shown = null;
+  renderTime();
   els.title.textContent = title || 'Current Course';
   els.badge.textContent = 'READY';
   els.fill.style.width = '0%';
@@ -98,6 +125,8 @@ browser.tabs.onUpdated.addListener((_id, change, tab) => {
 // Render Function
 function render(state: ProcessingState) {
   if (!state) return;
+  shown = state;
+  renderTime();
 
   // Text
   if (state.courseTitle) els.title.textContent = state.courseTitle;

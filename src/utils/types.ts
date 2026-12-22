@@ -69,6 +69,10 @@ export interface ProcessingState {
   logs: string[];
   curriculum: UdemyCurriculumItem[];
   lastUpdated: number;
+  /** time spent in earlier runs, start of this run, and the estimated finish */
+  elapsedMs?: number;
+  runStartedAt?: number;
+  expectedEnd?: number;
 }
 
 export type MessageAction = 'START' | 'PAUSE' | 'RESUME' | 'GET_COURSE_INFO' | 'FETCH_BINARY';
