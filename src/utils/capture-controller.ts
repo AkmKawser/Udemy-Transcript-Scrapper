@@ -76,8 +76,7 @@ export interface LectureSlides {
   note: Blob | null;
 }
 
-/** Reads one lecture's video and returns its note. */
-export async function captureLecture(
+async function readLecture(
   courseId: number,
   courseTitle: string,
   lectureId: number,
@@ -121,5 +120,17 @@ export async function captureLecture(
   } finally {
     video.removeAttribute('src');
     video.load(); // stop buffering
+  }
+}
+
+/** Reads one lecture's video and returns its note, trying twice as streams can stall. */
+export async function captureLecture(
+  ...args: Parameters<typeof readLecture>
+): Promise<LectureSlides> {
+  try {
+    return await readLecture(...args);
+  } catch (err) {
+    console.warn('[Udemy Transcript Scrapper] Trying the lecture again:', err);
+    return readLecture(...args);
   }
 }
