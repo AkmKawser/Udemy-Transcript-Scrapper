@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1 - 2026-12-22
+- Pausing while videos are being read no longer shows a full progress bar.
+- If an older copy is still loaded in the Udemy tab, the panel says how to get the timer back.
+
 ## 1.5.0 - 2026-12-22
 - A Stop button cancels the download. Nothing is saved; Pause still keeps progress.
 
