@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0 - 2026-12-23
+- Courses are saved as folders in **Downloads/Udemy Download**, one per course, filling in as lectures finish. This replaces the zip.
+- Needs the new **downloads** permission.
+
 ## 1.7.0 - 2026-12-23
 - **Continue later.** Each finished lecture is saved, so a stopped or interrupted download carries on from there.
 - **Saved courses** list with progress, **Continue** and **Remove**.
