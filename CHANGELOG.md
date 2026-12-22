@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.10.1 - 2026-12-23
+- Reloading or updating the extension during a download no longer fills the extension's **Errors** page with "Extension context invalidated".
+
 ## 1.10.0 - 2026-12-23
 - **Several courses can download at once**, each in its own Udemy tab, with its own progress, Pause and Stop. Turbo's 4 videos are shared between them.
 
