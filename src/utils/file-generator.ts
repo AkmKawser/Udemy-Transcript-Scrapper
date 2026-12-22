@@ -1,4 +1,5 @@
-import { zip, AsyncZippable } from 'fflate';
+import { AsyncZippable } from 'fflate';
+import { buildZipBlob, saveBlob, ZipEntry } from './zip-stream';
 import { UdemyCurriculumItem, DownloadedResource } from './types';
 import { sanitizeFileName, stringToBuffer } from './helpers';
 
@@ -29,9 +30,12 @@ function deduplicateZipPath(zipData: AsyncZippable, dir: string, fileName: strin
 export const generateZip = async (
   curriculum: UdemyCurriculumItem[],
   courseTitle: string,
-  resourcesByLecture?: Map<number, DownloadedResource[]>
+  resourcesByLecture?: Map<number, DownloadedResource[]>,
+  slideNotes?: Map<number, Blob>,
+  skippedSlides: string[] = []
 ): Promise<void> => {
   const zipData: AsyncZippable = {};
+  const noteEntries: ZipEntry[] = [];
   const cleanTitle = sanitizeFileName(courseTitle);
 
   let mergedContent = `# ${courseTitle}\n\n`;
@@ -50,10 +54,12 @@ export const generateZip = async (
       lectureCount++;
       const lecturePrefix = String(lectureCount).padStart(2, '0');
       const safeTitle = sanitizeFileName(item.title);
-      const fileName = `${lecturePrefix}_${safeTitle}.md`;
-      const filePath = `${currentChapterDir}/${fileName}`;
+      // One folder per lecture; the name is kept short for Windows path limits
+      const lectureName = `${lecturePrefix}_${safeTitle.substring(0, 60).trim()}`;
+      const lectureDir = `${currentChapterDir}/${lectureName}`;
 
       let lectureMarkdown = item.markdownContent;
+      let attachedResources = '';
       const resources = resourcesByLecture?.get(item.id) || [];
 
       if (resources.length > 0) {
@@ -66,9 +72,9 @@ export const generateZip = async (
                 ? res.filename
                 : `${lecturePrefix}_${res.filename}`;
 
-            const finalResFileName = deduplicateZipPath(zipData, currentChapterDir, rawPrefixed);
+            const finalResFileName = deduplicateZipPath(zipData, lectureDir, rawPrefixed);
             // Store binary resources with level: 0 (pass-through) to avoid slow re-compression of PDFs/ZIPs
-            zipData[`${currentChapterDir}/${finalResFileName}`] = [res.data, { level: 0 }];
+            zipData[`${lectureDir}/${finalResFileName}`] = [res.data, { level: 0 }];
 
             const titleNote =
               res.title && res.title.trim() !== res.filename.trim() ? ` (${res.title.trim()})` : '';
@@ -80,12 +86,19 @@ export const generateZip = async (
         }
 
         if (resourceLines.length > 0) {
-          lectureMarkdown += `\n\n---\n\n#### Attached Resources\n\n${resourceLines.join('\n')}`;
+          attachedResources = `\n\n---\n\n#### Attached Resources\n\n${resourceLines.join('\n')}`;
+          lectureMarkdown += attachedResources;
         }
       }
 
-      // Add individual lecture markdown file
-      zipData[filePath] = stringToBuffer(lectureMarkdown);
+      // With slides, the lecture note is each picture followed by what was said
+      const notePath = `${lectureDir}/${lectureName}.md`;
+      const slideNote = slideNotes?.get(item.id);
+      if (slideNote) {
+        noteEntries.push({ path: notePath, data: new Blob([slideNote, attachedResources]) });
+      } else {
+        zipData[notePath] = stringToBuffer(lectureMarkdown);
+      }
 
       // Append to merged file
       mergedContent += `### ${lectureCount}. ${item.title}\n\n${lectureMarkdown}\n\n---\n\n`;
@@ -95,26 +108,16 @@ export const generateZip = async (
   // Add merged file
   zipData[`${cleanTitle}_Full.md`] = stringToBuffer(mergedContent);
 
-  // Zipping with level 1 for fast text compression
-  return new Promise<void>((resolve, reject) => {
-    zip(zipData, { level: 1 }, (err, data) => {
-      if (err) {
-        reject(err);
-        return;
-      }
+  if (skippedSlides.length) {
+    zipData['_skipped.md'] = stringToBuffer(
+      `# Videos without slides\n\n${skippedSlides.map((line) => `- ${line}`).join('\n')}\n`
+    );
+  }
 
-      // Trigger Download
-      const blob = new Blob([new Uint8Array(data)], { type: 'application/zip' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${cleanTitle}_Transcripts.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-
-      resolve();
-    });
-  });
+  const entries: ZipEntry[] = Object.entries(zipData).map(([path, value]) =>
+    Array.isArray(value)
+      ? { path, data: value[0] as Uint8Array, store: true }
+      : { path, data: value as Uint8Array }
+  );
+  saveBlob(await buildZipBlob([...entries, ...noteEntries]), `${cleanTitle}_Transcripts.zip`);
 };

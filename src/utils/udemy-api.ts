@@ -11,6 +11,7 @@ import {
   base64ToUint8Array,
   stringToBuffer,
 } from './helpers';
+import { parseVtt, pickMp4, bestVariant, Cue } from './slide-capture';
 import { htmlToMarkdown } from './html-to-markdown';
 
 /**
@@ -475,3 +476,52 @@ export const fetchLectureResources = async (
  * Backward compatibility alias for fetchLectureContent.
  */
 export const fetchTranscript = fetchLectureContent;
+
+/**
+ * Fetches what slide capture needs for one lecture: title, video addresses
+ * (sharpest first) and timed captions (English preferred). Missing captions give an empty list.
+ * @throws {Error} If the lecture is protected or has no video file
+ */
+export const getLectureMedia = async (
+  courseId: number,
+  lectureId: number
+): Promise<{ title: string; videoUrls: string[]; cues: Cue[] }> => {
+  const url = `https://www.udemy.com/api-2.0/users/me/subscribed-courses/${courseId}/lectures/${lectureId}/?fields%5Blecture%5D=title%2Casset&fields%5Basset%5D=captions%2Cstream_urls%2Cmedia_sources%2Ccourse_is_drmed`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Udemy refused the lecture request (${response.status}).`);
+  const data = await response.json();
+
+  if (data.asset?.course_is_drmed) {
+    throw new Error('This course is copy protected, so its slides cannot be captured.');
+  }
+  // The streaming version goes up to 1080p; the plain mp4 usually stops at 720p
+  const videoUrls: string[] = [];
+  const master = (data.asset?.media_sources || []).find(
+    (s: { type?: string }) => s.type === 'application/x-mpegURL'
+  )?.src;
+  if (master && document.createElement('video').canPlayType('application/vnd.apple.mpegurl')) {
+    try {
+      const playlist = await fetch(master);
+      const best = playlist.ok ? bestVariant(await playlist.text(), master) : null;
+      if (best) videoUrls.push(best);
+    } catch (err) {
+      console.warn(`[Udemy Transcript Scrapper] No streaming version for lecture ${lectureId}:`, err);
+    }
+  }
+  const mp4 = pickMp4(data.asset?.stream_urls?.Video || []);
+  if (mp4) videoUrls.push(mp4);
+  if (!videoUrls.length) throw new Error('No downloadable video found for this lecture.');
+
+  let cues: Cue[] = [];
+  const captions: Array<{ locale_id?: string; url?: string }> = data.asset?.captions || [];
+  const caption = captions.find((c) => c.locale_id?.startsWith('en')) || captions[0];
+  if (caption?.url) {
+    try {
+      const vtt = await fetch(caption.url);
+      if (vtt.ok) cues = parseVtt(await vtt.text());
+    } catch (err) {
+      console.warn(`[Udemy Transcript Scrapper] Captions unavailable for lecture ${lectureId}:`, err);
+    }
+  }
+  return { title: data.title || `Lecture ${lectureId}`, videoUrls, cues };
+};

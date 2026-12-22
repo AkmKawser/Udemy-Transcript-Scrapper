@@ -8,6 +8,7 @@ import {
   fetchLectureResources,
 } from '@/utils/udemy-api';
 import { generateZip } from '@/utils/file-generator';
+import { captureLecture } from '@/utils/capture-controller';
 
 const CONCURRENCY = 5;
 
@@ -21,6 +22,9 @@ export default defineContentScript({
 
     // Keep binary resource buffers in memory (avoids serializing large Uint8Arrays into chrome.storage.local)
     const lectureResourcesMap = new Map<number, DownloadedResource[]>();
+    const slideNotes = new Map<number, Blob>();
+    // Videos already read, so a resume does not read them again
+    const readVideos = new Set<number>();
     let isPaused = false;
     let isRunning = false;
 
@@ -43,6 +47,8 @@ export default defineContentScript({
           state.status === 'error'
         ) {
           lectureResourcesMap.clear();
+          slideNotes.clear();
+          readVideos.clear();
           const courseId = currentCourseId;
           const courseTitle = document.title.split('|')[0].trim();
 
@@ -73,6 +79,7 @@ export default defineContentScript({
         } else {
           state = {
             ...state,
+            totalLectures: state.curriculum.filter((i) => i.type === 'lecture').length,
             status: 'running',
             currentTask: 'Resuming...',
           };
@@ -205,6 +212,66 @@ export default defineContentScript({
           return;
         }
 
+        // --- Slides: one video at a time, after the transcripts ---
+        const videos = curriculum.filter(
+          (i) => i.type === 'lecture' && i.asset?.asset_type?.toLowerCase() === 'video'
+        );
+        const skippedSlides: string[] = [];
+        let videosDone = 0;
+
+        for (const item of videos) {
+          if (isPaused) break;
+          // Kept from before a pause
+          if (!readVideos.has(item.id)) {
+            let lastPercent = -10;
+            const report = async (percent: number) => {
+              if (isPaused || percent - lastPercent < 10) return;
+              lastPercent = percent;
+              await downloadState.setValue({
+                ...state,
+                status: 'running',
+                curriculum,
+                totalLectures: videos.length,
+                completedLectures: videosDone,
+                currentTask: `Slides ${videosDone + 1}/${videos.length} (${percent}%): ${item.title}`,
+                logs,
+                lastUpdated: Date.now(),
+              });
+            };
+            try {
+              await report(0);
+              const result = await captureLecture(
+                courseId,
+                state.courseTitle.replace(/^Course:\s*/, ''),
+                item.id,
+                (percent) => void report(percent),
+                () => isPaused
+              );
+              if (isPaused) break;
+              readVideos.add(item.id);
+              if (result.note) slideNotes.set(item.id, result.note);
+              if (!result.count) skippedSlides.push(`${item.title}: the picture was blank.`);
+            } catch (err: any) {
+              console.warn('[Udemy Transcript Scrapper] Slides skipped:', item.title, err);
+              skippedSlides.push(`${item.title}: ${err.message}`);
+            }
+          }
+          videosDone++;
+        }
+
+        if (isPaused) {
+          await downloadState.setValue({
+            ...state,
+            status: 'paused',
+            curriculum,
+            completedLectures,
+            currentTask: 'Paused by user.',
+            logs,
+            lastUpdated: Date.now(),
+          });
+          return;
+        }
+
         // --- Finalization ---
         await downloadState.setValue({
           ...state,
@@ -216,7 +283,13 @@ export default defineContentScript({
           lastUpdated: Date.now(),
         });
 
-        await generateZip(curriculum, state.courseTitle, lectureResourcesMap);
+        await generateZip(
+          curriculum,
+          state.courseTitle,
+          lectureResourcesMap,
+          slideNotes,
+          skippedSlides
+        );
 
         // Mark as completed
         await downloadState.setValue({
@@ -224,7 +297,9 @@ export default defineContentScript({
           status: 'completed',
           curriculum,
           completedLectures,
-          currentTask: 'Download Finished',
+          currentTask: skippedSlides.length
+            ? `Download finished. ${skippedSlides.length} video(s) without slides, see _skipped.md`
+            : 'Download finished, slides included.',
           logs,
           lastUpdated: Date.now(),
         });

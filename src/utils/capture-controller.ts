@@ -1,0 +1,125 @@
+/**
+ * Reads a lecture video in a hidden player and keeps one image per slide,
+ * with the matching transcript. Nothing plays on screen.
+ */
+import {
+  SlideTimeline,
+  isBlank,
+  buildSlidesMarkdown,
+  sampleTimes,
+  THUMB_W,
+  THUMB_H,
+} from './slide-capture';
+import { getLectureMedia } from './udemy-api';
+
+const WAIT_MS = 30_000;
+
+function waitFor(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', start: () => void) {
+  return new Promise<void>((resolve, reject) => {
+    const done = (error?: Error) => {
+      clearTimeout(timer);
+      video.removeEventListener(event, ok);
+      video.removeEventListener('error', fail);
+      error ? reject(error) : resolve();
+    };
+    const ok = () => done();
+    const fail = () => done(new Error('The video could not be loaded.'));
+    const timer = setTimeout(() => done(new Error('The video took too long to load.')), WAIT_MS);
+    video.addEventListener(event, ok);
+    video.addEventListener('error', fail);
+    start();
+  });
+}
+
+/** Opens the first address that loads; later ones are fallbacks. */
+async function load(video: HTMLVideoElement, urls: string[]) {
+  for (const [i, url] of urls.entries()) {
+    try {
+      await waitFor(video, 'loadeddata', () => (video.src = url));
+      return;
+    } catch (err) {
+      if (i === urls.length - 1) throw err;
+      console.warn('[Udemy Transcript Scrapper] Falling back to a smaller video:', err);
+    }
+  }
+}
+
+function draw(video: HTMLVideoElement, width: number, height: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(video, 0, 0, width, height);
+  return { canvas, ctx };
+}
+
+/** Small grayscale copy of the current frame, used for comparisons. */
+function thumbnail(video: HTMLVideoElement): Uint8Array {
+  const { data } = draw(video, THUMB_W, THUMB_H).ctx.getImageData(0, 0, THUMB_W, THUMB_H);
+  const gray = new Uint8Array(THUMB_W * THUMB_H);
+  for (let i = 0; i < gray.length; i++) {
+    gray[i] = (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3;
+  }
+  return gray;
+}
+
+/** The current frame as a full-size JPEG data URL. */
+async function jpeg(video: HTMLVideoElement): Promise<string> {
+  const { canvas } = draw(video, video.videoWidth, video.videoHeight);
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
+export interface LectureSlides {
+  title: string;
+  count: number;
+  /** Markdown with the pictures inside; null when blank or cancelled */
+  note: Blob | null;
+}
+
+/** Reads one lecture's video and returns its note. */
+export async function captureLecture(
+  courseId: number,
+  courseTitle: string,
+  lectureId: number,
+  onProgress: (percent: number, count: number) => void,
+  isCancelled: () => boolean
+): Promise<LectureSlides> {
+  const video = document.createElement('video');
+  try {
+    const { title, videoUrls, cues } = await getLectureMedia(courseId, lectureId);
+    video.crossOrigin = 'anonymous'; // needed to read frames back
+    video.muted = true;
+    video.preload = 'auto';
+    await load(video, videoUrls);
+
+    const timeline = new SlideTimeline();
+    const images: string[] = [];
+    const times = sampleTimes(video.duration);
+
+    for (let i = 0; i < times.length; i++) {
+      if (isCancelled()) return { title, count: 0, note: null };
+      if (Math.abs(video.currentTime - times[i]) > 0.01) {
+        await waitFor(video, 'seeked', () => (video.currentTime = times[i]));
+      }
+      const frame = thumbnail(video);
+      if (timeline.push(frame, times[i])) {
+        images.push(await jpeg(video));
+      }
+      onProgress(Math.round(((i + 1) / times.length) * 100), images.length);
+    }
+
+    const { segments } = timeline;
+    const slides = segments.map((segment, i) => ({
+      start: i === 0 ? 0 : segment.start,
+      end: segments[i + 1]?.start ?? video.duration,
+      image: segment.image,
+    }));
+    const note = slides.length
+      ? new Blob([buildSlidesMarkdown(courseTitle, title, slides, cues, images)])
+      : null;
+    return { title, count: images.length, note };
+  } finally {
+    video.removeAttribute('src');
+    video.load(); // stop buffering
+  }
+}
