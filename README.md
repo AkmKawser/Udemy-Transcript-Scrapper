@@ -63,7 +63,7 @@ One folder per chapter and lecture, with attached files beside the note.
 ```text
 ├── dist/                                 # Compiled extension builds & release zip files
 │   ├── chrome-mv3/                       # Unpacked Chrome MV3 extension (load in chrome://extensions)
-│   └── udemy-transcript-scrapper-1.10.1-chrome.zip # Packaged release zip
+│   └── udemy-transcript-scrapper-1.11.0-chrome.zip # Packaged release zip
 ├── src/                                  # Extension source code
 │   ├── assets/                           # Extension icons and graphics
 │   ├── entrypoints/                      # Side panel UI, background worker, and content script
@@ -147,10 +147,10 @@ npm run build:firefox
 Package the extension into ready-to-publish `.zip` files for Web Store distribution or GitHub Releases:
 
 ```bash
-# Chrome zip (dist/udemy-transcript-scrapper-1.10.1-chrome.zip)
+# Chrome zip (dist/udemy-transcript-scrapper-1.11.0-chrome.zip)
 npm run zip
 
-# Firefox zip (dist/udemy-transcript-scrapper-1.10.1-firefox.zip)
+# Firefox zip (dist/udemy-transcript-scrapper-1.11.0-firefox.zip)
 npm run zip:firefox
 ```
 
@@ -166,7 +166,7 @@ You can install this extension directly into any Chromium-based browser (**Googl
 
 1. **Download the Release ZIP**:
    - Go to the [Releases](https://github.com/AkmKawser/Udemy-Transcript-Scrapper/releases) page.
-   - Download the latest `udemy-transcript-scrapper-1.10.1-chrome.zip`.
+   - Download the latest `udemy-transcript-scrapper-1.11.0-chrome.zip`.
 2. **Extract the ZIP file**:
    - Right-click the downloaded `.zip` file and select **Extract All...** (or unpack it using 7-Zip / WinRAR).
    - Extract it to a permanent folder on your computer (e.g. `Documents/Extensions/udemy-transcript-scrapper`).
@@ -220,7 +220,7 @@ If you have cloned this repository locally, you can build and load the unpacked 
 
 1. Log in at [Udemy.com](https://www.udemy.com) and open any enrolled course's lecture player (`https://www.udemy.com/course/.../learn/lecture/...`).
 2. Click the **Udemy Transcript Scrapper** icon. A side panel opens.
-3. Click **Start Download**. Keep the Udemy tab open until it finishes; you can use other tabs meanwhile. To download another course at the same time, open it in a second tab and press **Start Download** there. **Pause** and **Resume** are available while it runs; **Stop** ends it and keeps the finished lectures, so you can continue later from **Saved courses**.
+3. Click **Start Download**. Keep the Udemy tab open until it finishes; you can use other tabs meanwhile. To download another course at the same time, open it in a second tab and press **Start Download** there. **Start all** and **Pause all** do this for every course at once. **Pause** and **Resume** are available while it runs; **Stop** ends it and keeps the finished lectures, so you can continue later from **Saved courses**.
 
 Slides are the slowest part, so a long course still takes a while and takes a lot of disk space. The zip is written when the whole course is done. **Remove** in the panel deletes saved progress, not the zips in your Downloads folder.
 

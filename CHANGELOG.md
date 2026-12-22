@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.0 - 2026-12-23
+- Courses under **Also downloading** show the time passed and the estimated time left.
+- **Start all** resumes paused and unfinished courses and starts the ones open in Udemy tabs; **Pause all** pauses every running course.
+
 ## 1.10.1 - 2026-12-23
 - Reloading or updating the extension during a download no longer fills the extension's **Errors** page with "Extension context invalidated".
 
