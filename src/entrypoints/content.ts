@@ -109,12 +109,16 @@ export default defineContentScript({
     let isStopped = false; // stopping also sets isPaused, which ends the loops
     let isZipping = false; // too late to stop: the last files are being written
     let isOffline = false;
+    // Pause and Stop must not wait for work already under way: a request may never answer
+    let runId = 0;
+    let halt = () => {};
     let hasRun = false; // false again after a refresh
 
     /** Without a connection, lectures would be saved as empty or skipped. */
     const connectionLost = () => {
       if (navigator.onLine) return false;
       isOffline = isPaused = true;
+      halt();
       return true;
     };
     const pausedBecause = () =>
@@ -166,6 +170,10 @@ export default defineContentScript({
       isReplaced = false;
       isOffline = false;
       courseUrl = location.href;
+      const myRun = ++runId;
+      // True for this run's leftovers too, once another run has started
+      const stopped = () => isPaused || myRun !== runId;
+      const halted = new Promise<void>((resolve) => (halt = resolve));
       hasRun = true;
 
       try {
@@ -194,7 +202,11 @@ export default defineContentScript({
         };
         await save(state);
 
-        const fetched = await fetchCurriculum(currentCourseId);
+        const fetched = await Promise.race([
+          fetchCurriculum(currentCourseId),
+          halted.then(() => null),
+        ]);
+        if (!fetched) return;
         const saved = new Map(
           (await loadCourse(currentCourseId)).map((l) => [l.lectureId, l])
         );
@@ -250,7 +262,7 @@ export default defineContentScript({
 
         // Worker function for concurrent lecture processing
         const runWorker = async () => {
-          while (!isPaused) {
+          while (!stopped()) {
             const pos = cursor++;
             if (pos >= lectureIndices.length) break;
 
@@ -281,7 +293,7 @@ export default defineContentScript({
                 }
               }
 
-              if (connectionLost()) break;
+              if (stopped() || connectionLost()) break;
 
               if (resources.length > 0) {
                 lectureResourcesMap.set(item.id, resources);
@@ -308,7 +320,7 @@ export default defineContentScript({
               completedLectures++;
               await writeLecture(curriculum, state.courseTitle, item.id);
 
-              if (!isPaused) {
+              if (!stopped()) {
                 await save({
                   ...state,
                   status: 'running',
@@ -331,7 +343,7 @@ export default defineContentScript({
           { length: Math.min(CONCURRENCY, lectureIndices.length || 1) },
           () => runWorker()
         );
-        await Promise.all(workers);
+        await Promise.race([Promise.all(workers), halted]);
 
         if (isPaused) {
           if (!queued) {
@@ -358,7 +370,7 @@ export default defineContentScript({
         const slidesStarted = Date.now();
 
         const report = async (note: string) => {
-          if (isPaused) return;
+          if (stopped()) return;
           const work = [...videoShares.values()].reduce((sum, share) => sum + share, 0);
           const left = timeLeft(Date.now() - slidesStarted, work, toRead);
           timing.expectedEnd = left === undefined ? undefined : Date.now() + left;
@@ -373,7 +385,7 @@ export default defineContentScript({
         };
 
         const slideWorker = async () => {
-          while (!isPaused) {
+          while (!stopped()) {
             const pos = nextVideo++;
             if (pos >= videos.length) break;
             const item = videos[pos];
@@ -382,6 +394,7 @@ export default defineContentScript({
             if (!readVideos.has(item.id)) {
               let lastPercent = -10;
               const progress = (percent: number) => {
+                if (stopped()) return;
                 videoShares.set(item.id, percent / 100);
                 if (percent - lastPercent < 10) return;
                 lastPercent = percent;
@@ -394,9 +407,9 @@ export default defineContentScript({
                   state.courseTitle.replace(/^Course:\s*/, ''),
                   item.id,
                   progress,
-                  () => isPaused
+                  stopped
                 );
-                if (isPaused) break;
+                if (stopped()) break;
                 await saveLecture(courseId, item.id, {
                   video: { note: result.note, blank: !result.count },
                 });
@@ -407,7 +420,7 @@ export default defineContentScript({
                 }
                 if (!result.count) skipped[pos] = `${item.title}: the picture was blank.`;
               } catch (err: any) {
-                if (connectionLost()) break;
+                if (stopped() || connectionLost()) break;
                 console.info('[Udemy Transcript Scrapper] Slides skipped:', item.title, err);
                 skipped[pos] = `${item.title}: ${err.message}`;
                 failedVideos.add(item.id);
@@ -419,7 +432,8 @@ export default defineContentScript({
           }
         };
 
-        await Promise.all(Array.from({ length: turbo ? TURBO_VIDEOS : 1 }, slideWorker));
+        const slideWorkers = Array.from({ length: turbo ? TURBO_VIDEOS : 1 }, slideWorker);
+        await Promise.race([Promise.all(slideWorkers), halted]);
         const skippedSlides = skipped.filter(Boolean);
 
         if (isPaused) {
@@ -565,6 +579,7 @@ export default defineContentScript({
           queued = false;
           isPaused = true;
           if (isRunning) {
+            halt();
             sendResponse({ ok: true });
             return false;
           }
@@ -579,6 +594,7 @@ export default defineContentScript({
           }
           isPaused = true;
           queued = false;
+          halt();
           if (message.replaced) {
             isReplaced = true;
             sendResponse({ ok: true });
