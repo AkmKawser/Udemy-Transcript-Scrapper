@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.0 - 2026-12-22
+- Faster slide capture: each video's small copy is downloaded once and searched locally, and slide pictures are fetched three at a time. About 1.7x faster on the three lectures compared, with the pictures still at full resolution.
+
 ## 1.5.1 - 2026-12-22
 - Pausing while videos are being read no longer shows a full progress bar.
 - If an older copy is still loaded in the Udemy tab, the panel says how to get the timer back.
