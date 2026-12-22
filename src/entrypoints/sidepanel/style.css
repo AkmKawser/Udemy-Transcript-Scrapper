@@ -49,9 +49,14 @@ h2 { font-size: 14px; margin: 0 0 8px 0; white-space: nowrap; overflow: hidden; 
   transition: width 0.2s ease;
 }
 
+.percent { font-size: 28px; line-height: 1; color: var(--text); }
+.saved .percent { font-size: 20px; }
+
 .stats {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
   font-size: 12px;
-  text-align: right;
   margin-top: 4px;
   color: #6a6f73;
 }
@@ -112,3 +117,13 @@ h2 { font-size: 14px; margin: 0 0 8px 0; white-space: nowrap; overflow: hidden; 
 .time-text:empty {
   display: none;
 }
+
+.saved { margin-top: 20px; border-top: 1px solid var(--gray); padding-top: 12px; }
+.saved h3 { font-size: 13px; margin: 0 0 8px; }
+.saved ul { list-style: none; margin: 0; padding: 0; }
+.saved li { margin-bottom: 14px; }
+.saved .name { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.saved .progress-bar { height: 5px; }
+.saved .info { font-size: 11px; color: #6a6f73; margin: 4px 0; }
+.saved .btn { padding: 5px; font-size: 12px; }
+.saved .remove { background: #eee; color: var(--text); }

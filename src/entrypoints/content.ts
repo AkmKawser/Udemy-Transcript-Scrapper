@@ -10,6 +10,9 @@ import {
 import { generateZip } from '@/utils/file-generator';
 import { captureLecture } from '@/utils/capture-controller';
 import { elapsed, timeLeft, Timing } from '@/utils/timing';
+import { countProgress, overallProgress, isVideo } from '@/utils/progress';
+import { courseHistory } from '@/utils/history';
+import { loadCourse, saveLecture, deleteCourse, deleteCoursesExcept } from '@/utils/progress-db';
 
 const CONCURRENCY = 5;
 // Each video being read takes memory and bandwidth
@@ -29,31 +32,96 @@ export default defineContentScript({
     let turbo = true;
     let timing: Timing & { expectedEnd?: number } = {};
 
+    // Videos already read, so continuing does not read them again
+    const readVideos = new Set<number>();
+    // This run: videos that could not be read, and how far each one has got
+    const failedVideos = new Set<number>();
+    const videoShares = new Map<number, number>();
+    let courseUrl = '';
+    let isReplaced = false; // another download took over the panel
+    let writing = Promise.resolve();
+
+    /** Keeps the course's place in the "Saved courses" list. */
+    const remember = (state: ProcessingState, elapsedMs: number) => {
+      const courseId = state.courseId;
+      if (!courseId || state.status === 'idle') return Promise.resolve();
+      const { done, total } = countProgress(state.curriculum, readVideos);
+      writing = writing.then(async () => {
+        const all = await courseHistory.getValue();
+        const before = all[courseId];
+        const completed = state.status === 'completed';
+        await courseHistory.setValue({
+          ...all,
+          [courseId]: {
+            courseId,
+            title: state.courseTitle.replace(/^Course:\s*/, ''),
+            url: courseUrl || before?.url || location.href,
+            // Until the curriculum is loaded, keep what was known
+            done: completed ? total : total ? done : (before?.done ?? 0),
+            total: total || (before?.total ?? 0),
+            completed,
+            elapsedMs,
+            updatedAt: Date.now(),
+          },
+        });
+      });
+      return writing;
+    };
+
     /** Saves the state with the clock, which only runs while downloading. */
-    const save = (next: ProcessingState) => {
+    const save = async (next: ProcessingState) => {
       const now = Date.now();
       if (next.status === 'running') {
         timing.runStartedAt ??= now;
       } else {
         timing = { elapsedMs: elapsed(timing, now) };
       }
-      return downloadState.setValue({
+      await remember(next, elapsed(timing, now));
+      if (isReplaced) return;
+      // Every save shows the same measure, whichever phase made it
+      let shown = {};
+      if (next.curriculum.length) {
+        const all = overallProgress(
+          next.curriculum,
+          new Set([...readVideos, ...failedVideos]),
+          // part-read videos start again after a pause
+          next.status === 'running' && !queued ? videoShares : new Map()
+        );
+        const complete = next.status === 'completed';
+        shown = {
+          totalLectures: all.total,
+          completedLectures: complete ? all.total : all.done,
+          percent: complete ? 100 : all.percent,
+        };
+      }
+      await downloadState.setValue({
         ...next,
+        percent: undefined,
+        ...shown,
         elapsedMs: timing.elapsedMs,
         runStartedAt: timing.runStartedAt,
         expectedEnd: timing.expectedEnd,
       });
     };
-    // Videos already read, so a resume does not read them again
-    const readVideos = new Set<number>();
     let isPaused = false;
     let isRunning = false;
     let isStopped = false; // stopping also sets isPaused, which ends the loops
     let isZipping = false; // too late to stop: the file is being written
+    let isOffline = false;
+    let hasRun = false; // false again after a refresh
+
+    /** Without a connection, lectures would be saved as empty or skipped. */
+    const connectionLost = () => {
+      if (navigator.onLine) return false;
+      isOffline = isPaused = true;
+      return true;
+    };
+    const pausedBecause = () =>
+      isOffline ? 'Internet connection lost. Press Resume when it is back.' : 'Paused by user.';
 
     // --- Orchestration Logic ---
 
-    /** Throws the download away and returns to the start. */
+    /** Returns to the start. What was downloaded is kept for later. */
     const reset = async () => {
       lectureResourcesMap.clear();
       slideNotes.clear();
@@ -65,71 +133,81 @@ export default defineContentScript({
         courseId: null,
         totalLectures: 0,
         completedLectures: 0,
-        currentTask: 'Stopped. Nothing was saved.',
+        currentTask: 'Stopped. Progress is kept in Saved courses.',
         logs: [],
         curriculum: [],
         lastUpdated: Date.now(),
       });
     };
 
-    const processDownload = async (resume = false) => {
+    const processDownload = async () => {
       if (isRunning) return;
       isRunning = true;
       isPaused = false;
       isStopped = false;
+      isReplaced = false;
+      isOffline = false;
+      courseUrl = location.href;
+      hasRun = true;
 
       try {
         let state = await downloadState.getValue();
         const currentCourseId = getCourseId();
 
-        // --- Initialization Phase ---
-        if (
-          !resume ||
-          state.courseId !== currentCourseId ||
-          state.status === 'completed' ||
-          state.status === 'error'
-        ) {
-          lectureResourcesMap.clear();
-          slideNotes.clear();
-          readVideos.clear();
-          timing = {};
-          const courseId = currentCourseId;
-          const courseTitle = document.title.split('|')[0].trim();
+        // --- Initialization Phase: what was saved before is not fetched again ---
+        lectureResourcesMap.clear();
+        slideNotes.clear();
+        readVideos.clear();
+        failedVideos.clear();
+        videoShares.clear();
+        const entry = (await courseHistory.getValue())[currentCourseId];
+        timing = { elapsedMs: entry && !entry.completed ? entry.elapsedMs : 0 };
+        state = {
+          ...state,
+          status: 'running',
+          courseId: currentCourseId,
+          courseTitle: document.title.split('|')[0].trim(),
+          totalLectures: 0,
+          completedLectures: 0,
+          currentTask: 'Fetching Curriculum...',
+          logs: [],
+          curriculum: [],
+          lastUpdated: Date.now(),
+        };
+        await save(state);
 
-          await save({
-            ...state,
-            status: 'running',
-            courseId,
-            courseTitle,
-            currentTask: 'Fetching Curriculum...',
-            logs: [],
-          });
-
-          const curriculum = await fetchCurriculum(courseId);
-          const totalLectures = curriculum.filter((i) => i.type === 'lecture').length;
-
-          state = {
-            status: 'running',
-            courseId,
-            courseTitle,
-            totalLectures,
-            completedLectures: 0,
-            currentTask: 'Starting download...',
-            logs: ['Curriculum loaded'],
-            curriculum,
-            lastUpdated: Date.now(),
-          };
-          await save(state);
-        } else {
-          timing = { elapsedMs: state.elapsedMs };
-          state = {
-            ...state,
-            totalLectures: state.curriculum.filter((i) => i.type === 'lecture').length,
-            status: 'running',
-            currentTask: 'Resuming...',
-          };
-          await save(state);
+        const fetched = await fetchCurriculum(currentCourseId);
+        const saved = new Map(
+          (await loadCourse(currentCourseId)).map((l) => [l.lectureId, l])
+        );
+        const skippedBlank = new Set<number>();
+        for (const item of fetched) {
+          const kept = saved.get(item.id);
+          if (!kept) continue;
+          if (kept.content !== undefined) {
+            item.isCompleted = true;
+            item.markdownContent = kept.content;
+            if (kept.resources?.length) lectureResourcesMap.set(item.id, kept.resources);
+          }
+          if (kept.video) {
+            readVideos.add(item.id);
+            if (kept.video.note) slideNotes.set(item.id, kept.video.note);
+            if (kept.video.blank) skippedBlank.add(item.id);
+          }
         }
+        const totals = countProgress(fetched, readVideos);
+        state = {
+          ...state,
+          totalLectures: totals.total,
+          completedLectures: fetched.filter((i) => i.type === 'lecture' && i.isCompleted).length,
+          currentTask: saved.size
+            ? `Continuing: ${totals.done} of ${totals.total} lectures already saved.`
+            : 'Starting download...',
+          logs: ['Curriculum loaded'],
+          curriculum: fetched,
+          lastUpdated: Date.now(),
+        };
+        await save(state);
 
         const courseId = state.courseId;
         if (!courseId) {
@@ -161,23 +239,7 @@ export default defineContentScript({
             const i = lectureIndices[pos];
             const item = curriculum[i];
 
-            // If lecture was already completed (e.g. before pause/resume), recover resources if needed
-            if (item.isCompleted) {
-              if (
-                (item.supplementary_assets?.length ?? 0) > 0 &&
-                !lectureResourcesMap.has(item.id)
-              ) {
-                try {
-                  const recovered = await fetchLectureResources(courseId, item.id, item);
-                  if (recovered.length > 0) {
-                    lectureResourcesMap.set(item.id, recovered);
-                  }
-                } catch (err) {
-                  console.warn('[Udemy Transcript Scrapper] Resource recovery warning:', err);
-                }
-              }
-              continue;
-            }
+            if (item.isCompleted) continue;
 
             try {
               const hadPreloadedResources =
@@ -201,6 +263,8 @@ export default defineContentScript({
                 }
               }
 
+              if (connectionLost()) break;
+
               if (resources.length > 0) {
                 lectureResourcesMap.set(item.id, resources);
               }
@@ -216,6 +280,13 @@ export default defineContentScript({
                   '> [No Content or Transcript Available]';
               }
 
+              // Nothing fetched may be a passing failure, so it is tried again next time
+              if (content || resources.length > 0) {
+                await saveLecture(courseId, item.id, {
+                  content: curriculum[i].markdownContent,
+                  resources,
+                });
+              }
               completedLectures++;
 
               if (!isPaused) {
@@ -244,41 +315,38 @@ export default defineContentScript({
         await Promise.all(workers);
 
         if (isPaused) {
-          await save({
-            ...state,
-            status: 'paused',
-            curriculum,
-            completedLectures,
-            currentTask: 'Paused by user.',
-            logs,
-            lastUpdated: Date.now(),
-          });
+          if (!queued) {
+            await save({
+              ...state,
+              status: 'paused',
+              curriculum,
+              completedLectures,
+              currentTask: pausedBecause(),
+              logs,
+              lastUpdated: Date.now(),
+            });
+          }
           return;
         }
 
         // --- Slides: after the transcripts, several videos at once in turbo mode ---
-        const videos = curriculum.filter(
-          (i) => i.type === 'lecture' && i.asset?.asset_type?.toLowerCase() === 'video'
-        );
+        const videos = curriculum.filter((i) => i.type === 'lecture' && isVideo(i));
         const skipped: string[] = []; // by position, so the list follows the course
         let videosDone = 0;
         let nextVideo = 0;
-        // Share of each video read in this run, to estimate the time left
+        // videoShares also gives the estimate of the time left
         const toRead = videos.filter((v) => !readVideos.has(v.id)).length;
-        const read = new Map<number, number>();
         const slidesStarted = Date.now();
 
         const report = async (note: string) => {
           if (isPaused) return;
-          const work = [...read.values()].reduce((sum, share) => sum + share, 0);
+          const work = [...videoShares.values()].reduce((sum, share) => sum + share, 0);
           const left = timeLeft(Date.now() - slidesStarted, work, toRead);
           timing.expectedEnd = left === undefined ? undefined : Date.now() + left;
           await save({
             ...state,
             status: 'running',
             curriculum,
-            totalLectures: videos.length,
-            completedLectures: videosDone,
             currentTask: `Slides: ${videosDone}/${videos.length} videos done. ${note}`,
             logs,
             lastUpdated: Date.now(),
@@ -290,11 +358,12 @@ export default defineContentScript({
             const pos = nextVideo++;
             if (pos >= videos.length) break;
             const item = videos[pos];
-            // Kept from before a pause
+            // Kept from an earlier run
+            if (skippedBlank.has(item.id)) skipped[pos] = `${item.title}: the picture was blank.`;
             if (!readVideos.has(item.id)) {
               let lastPercent = -10;
               const progress = (percent: number) => {
-                read.set(item.id, percent / 100);
+                videoShares.set(item.id, percent / 100);
                 if (percent - lastPercent < 10) return;
                 lastPercent = percent;
                 void report(`${item.title} (${percent}%)`);
@@ -309,15 +378,20 @@ export default defineContentScript({
                   () => isPaused
                 );
                 if (isPaused) break;
+                await saveLecture(courseId, item.id, {
+                  video: { note: result.note, blank: !result.count },
+                });
                 readVideos.add(item.id);
                 if (result.note) slideNotes.set(item.id, result.note);
                 if (!result.count) skipped[pos] = `${item.title}: the picture was blank.`;
               } catch (err: any) {
+                if (connectionLost()) break;
                 console.info('[Udemy Transcript Scrapper] Slides skipped:', item.title, err);
                 skipped[pos] = `${item.title}: ${err.message}`;
+                failedVideos.add(item.id);
               }
             }
-            if (read.has(item.id)) read.set(item.id, 1);
+            if (videoShares.has(item.id)) videoShares.set(item.id, 1);
             videosDone++;
             await report(item.title);
           }
@@ -327,17 +401,16 @@ export default defineContentScript({
         const skippedSlides = skipped.filter(Boolean);
 
         if (isPaused) {
-          await save({
-            ...state,
-            status: 'paused',
-            curriculum,
-            // still counting videos, as while running
-            totalLectures: videos.length,
-            completedLectures: videosDone,
-            currentTask: 'Paused by user.',
-            logs,
-            lastUpdated: Date.now(),
-          });
+          if (!queued) {
+            await save({
+              ...state,
+              status: 'paused',
+              curriculum,
+              currentTask: pausedBecause(),
+              logs,
+              lastUpdated: Date.now(),
+            });
+          }
           return;
         }
 
@@ -373,6 +446,7 @@ export default defineContentScript({
           logs,
           lastUpdated: Date.now(),
         });
+        await deleteCourse(courseId); // the zip has it now
       } catch (e: any) {
         if (isStopped) return; // the finally below resets
         console.error(e);
@@ -389,6 +463,34 @@ export default defineContentScript({
       }
     };
 
+    let run = Promise.resolve();
+    let queued = false;
+    const start = () => {
+      if (queued || (isRunning && !isPaused)) return;
+      queued = true;
+      // Show at once that the click worked, while the paused run winds down
+      if (isRunning) {
+        void downloadState
+          .getValue()
+          .then((s) => {
+            if (queued) return save({ ...s, status: 'running', currentTask: 'Resuming...' });
+          });
+      }
+      run = run
+        .then(() => {
+          if (!queued) return; // paused or stopped again meanwhile
+          queued = false;
+          return processDownload();
+        })
+        .catch((err) => console.error(err));
+    };
+    // Courses removed from the list while no Udemy tab could delete their data
+    const cleanup = () =>
+      courseHistory
+        .getValue()
+        .then((all) => deleteCoursesExcept(new Set(Object.values(all).map((c) => c.courseId))));
+    void cleanup();
+
     // --- Message Listeners ---
     browser.runtime.onMessage.addListener(
       (message: MessagePayload, _sender, sendResponse) => {
@@ -401,14 +503,31 @@ export default defineContentScript({
             sendResponse({ error: err.message });
           }
           return false;
+        } else if (message.action === 'IS_RUNNING') {
+          sendResponse({ running: isRunning });
+          return false;
+        } else if (message.action === 'HAS_PAUSED') {
+          // Which course this tab could resume right now
+          let courseId: number | null = null;
+          try {
+            courseId = getCourseId();
+          } catch {
+            // not a course page
+          }
+          sendResponse({ courseId: hasRun ? courseId : null });
+          return false;
         } else if (message.action === 'START') {
           turbo = message.turbo !== false;
-          processDownload(false);
+          start();
           sendResponse({ ok: true });
           return false;
         } else if (message.action === 'RESUME') {
           turbo = message.turbo !== false;
-          processDownload(true);
+          start();
+          sendResponse({ ok: true });
+          return false;
+        } else if (message.action === 'CLEANUP') {
+          void cleanup();
           sendResponse({ ok: true });
           return false;
         } else if (message.action === 'STOP') {
@@ -417,6 +536,8 @@ export default defineContentScript({
             return false;
           }
           isStopped = true;
+          isReplaced = false;
+          queued = false;
           isPaused = true;
           if (isRunning) {
             sendResponse({ ok: true });
@@ -432,6 +553,12 @@ export default defineContentScript({
             return false;
           }
           isPaused = true;
+          queued = false;
+          if (message.replaced) {
+            isReplaced = true;
+            sendResponse({ ok: true });
+            return false;
+          }
           downloadState
             .getValue()
             .then((s) =>

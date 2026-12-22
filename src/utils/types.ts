@@ -65,6 +65,7 @@ export interface ProcessingState {
   courseTitle: string;
   totalLectures: number;
   completedLectures: number;
+  percent?: number;
   currentTask: string;
   logs: string[];
   curriculum: UdemyCurriculumItem[];
@@ -75,11 +76,13 @@ export interface ProcessingState {
   expectedEnd?: number;
 }
 
-export type MessageAction = 'START' | 'PAUSE' | 'RESUME' | 'STOP' | 'GET_COURSE_INFO' | 'FETCH_BINARY';
+export type MessageAction = 'START' | 'PAUSE' | 'RESUME' | 'STOP' | 'GET_COURSE_INFO' | 'CLEANUP' | 'IS_RUNNING' | 'HAS_PAUSED' | 'FETCH_BINARY';
 
 export interface MessagePayload {
   action: MessageAction;
   url?: string;
   /** read several videos at once */
   turbo?: boolean;
+  /** pausing because another download is starting */
+  replaced?: boolean;
 }

@@ -60,14 +60,24 @@ function draw(video: HTMLVideoElement, width: number, height: number) {
  * The whole small video, kept in memory: searching a local copy is many times
  * faster than seeking over the network. Null when it cannot be fetched.
  */
-async function download(url: string | null): Promise<string | null> {
+async function download(
+  url: string | null,
+  isCancelled: () => boolean
+): Promise<string | null> {
   if (!url) return null;
+  const abort = new AbortController();
+  // Pause and Stop should not wait for a whole video to arrive
+  const watch = setInterval(() => isCancelled() && abort.abort(), 200);
+  const limit = setTimeout(() => abort.abort(), DOWNLOAD_MS);
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_MS) });
+    const response = await fetch(url, { signal: abort.signal });
     return response.ok ? URL.createObjectURL(await response.blob()) : null;
   } catch (err) {
     console.info('[Udemy Transcript Scrapper] Searching the video online instead:', err);
     return null;
+  } finally {
+    clearInterval(watch);
+    clearTimeout(limit);
   }
 }
 
@@ -128,7 +138,8 @@ async function readLecture(
     const cancelled = { title, count: 0, note: null };
 
     // 1. Find when each new picture appears
-    local = await download(scanFile);
+    local = await download(scanFile, isCancelled);
+    if (isCancelled()) return cancelled;
     await load(scan, local ? [local, ...scanUrls] : scanUrls);
     const duration = scan.duration;
     const timeline = new SlideTimeline();
