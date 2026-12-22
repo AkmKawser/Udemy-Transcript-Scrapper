@@ -8,7 +8,7 @@ export default defineConfig({
   manifest: {
     name: 'Udemy Transcript Scrapper',
     description: 'Download and scrape course transcripts, lecture resources, and non-video article contents as Markdown / Zip.',
-    version: '1.1.0',
+    version: '1.2.0',
     permissions: ['storage', 'activeTab'],
     host_permissions: [
       'https://*.udemy.com/*',
@@ -16,8 +16,7 @@ export default defineConfig({
       'https://*.amazonaws.com/*',
       'https://*.cloudfront.net/*',
     ],
-    action: {
-      default_popup: 'entrypoints/popup/index.html',
-    },
+    // No popup: the toolbar icon opens the side panel, which stays open
+    action: {},
   },
 });

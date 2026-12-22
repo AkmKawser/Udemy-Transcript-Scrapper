@@ -17,10 +17,13 @@ declare module '#imports' {
   export { injectScript, ScriptPublicPath, InjectScriptOptions } from 'wxt/utils/inject-script';
   export { InvalidMatchPattern, MatchPattern } from 'wxt/utils/match-patterns';
   export { fakeBrowser } from 'wxt/testing';
+  export { captureLecture, LectureSlides } from '../src/utils/capture-controller';
   export { generateZip } from '../src/utils/file-generator';
   export { randomDelay, sanitizeFileName, buildSafeResourceFilename, base64ToUint8Array, vttToMarkdown, stringToBuffer } from '../src/utils/helpers';
   export { htmlToMarkdown } from '../src/utils/html-to-markdown';
+  export { THUMB_W, THUMB_H, parseVtt, diffRatio, hasLocalChange, isBlank, SlideTimeline, pickMp4, bestVariant, sampleTimes, toSentences, buildSlidesMarkdown, Cue, Segment, Slide, VideoStream } from '../src/utils/slide-capture';
   export { downloadState } from '../src/utils/storage';
   export { UdemyAssetDownloadUrl, UdemySupplementaryAsset, DownloadedResource, UdemyCurriculumItem, ProcessingState, MessageAction, MessagePayload } from '../src/utils/types';
-  export { getCourseId, fetchCurriculum, fetchLectureContent, fetchLectureResources, fetchTranscript } from '../src/utils/udemy-api';
+  export { getCourseId, fetchCurriculum, fetchLectureContent, fetchLectureResources, fetchTranscript, getLectureMedia } from '../src/utils/udemy-api';
+  export { buildZipBlob, saveBlob, ZipEntry } from '../src/utils/zip-stream';
 }

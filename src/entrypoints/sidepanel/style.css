@@ -6,7 +6,7 @@
 }
 
 body {
-  width: 300px;
+  min-width: 260px;
   font-family: system-ui, -apple-system, sans-serif;
   margin: 0;
   padding: 16px;

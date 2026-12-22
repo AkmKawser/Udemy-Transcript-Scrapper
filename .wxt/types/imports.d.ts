@@ -4,9 +4,16 @@ declare global {
   const ContentScriptContext: typeof import('wxt/utils/content-script-context').ContentScriptContext
   const InvalidMatchPattern: typeof import('wxt/utils/match-patterns').InvalidMatchPattern
   const MatchPattern: typeof import('wxt/utils/match-patterns').MatchPattern
+  const SlideTimeline: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').SlideTimeline
+  const THUMB_H: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').THUMB_H
+  const THUMB_W: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').THUMB_W
   const base64ToUint8Array: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/helpers').base64ToUint8Array
+  const bestVariant: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').bestVariant
   const browser: typeof import('wxt/browser').browser
   const buildSafeResourceFilename: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/helpers').buildSafeResourceFilename
+  const buildSlidesMarkdown: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').buildSlidesMarkdown
+  const buildZipBlob: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/zip-stream').buildZipBlob
+  const captureLecture: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/capture-controller').captureLecture
   const createIframeUi: typeof import('wxt/utils/content-script-ui/iframe').createIframeUi
   const createIntegratedUi: typeof import('wxt/utils/content-script-ui/integrated').createIntegratedUi
   const createShadowRootUi: typeof import('wxt/utils/content-script-ui/shadow-root').createShadowRootUi
@@ -15,6 +22,7 @@ declare global {
   const defineContentScript: typeof import('wxt/utils/define-content-script').defineContentScript
   const defineUnlistedScript: typeof import('wxt/utils/define-unlisted-script').defineUnlistedScript
   const defineWxtPlugin: typeof import('wxt/utils/define-wxt-plugin').defineWxtPlugin
+  const diffRatio: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').diffRatio
   const downloadState: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/storage').downloadState
   const fakeBrowser: typeof import('wxt/testing').fakeBrowser
   const fetchCurriculum: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/udemy-api').fetchCurriculum
@@ -24,12 +32,20 @@ declare global {
   const generateZip: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/file-generator').generateZip
   const getAppConfig: typeof import('wxt/utils/app-config').getAppConfig
   const getCourseId: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/udemy-api').getCourseId
+  const getLectureMedia: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/udemy-api').getLectureMedia
+  const hasLocalChange: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').hasLocalChange
   const htmlToMarkdown: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/html-to-markdown').htmlToMarkdown
   const injectScript: typeof import('wxt/utils/inject-script').injectScript
+  const isBlank: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').isBlank
+  const parseVtt: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').parseVtt
+  const pickMp4: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').pickMp4
   const randomDelay: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/helpers').randomDelay
+  const sampleTimes: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').sampleTimes
   const sanitizeFileName: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/helpers').sanitizeFileName
+  const saveBlob: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/zip-stream').saveBlob
   const storage: typeof import('wxt/utils/storage').storage
   const stringToBuffer: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/helpers').stringToBuffer
+  const toSentences: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture').toSentences
   const useAppConfig: typeof import('wxt/utils/app-config').useAppConfig
   const vttToMarkdown: typeof import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/helpers').vttToMarkdown
 }
@@ -63,6 +79,15 @@ declare global {
   export type { ScriptPublicPath, InjectScriptOptions } from 'wxt/utils/inject-script'
   import('wxt/utils/inject-script')
   // @ts-ignore
+  export type { LectureSlides } from 'C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/capture-controller'
+  import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/capture-controller')
+  // @ts-ignore
+  export type { SlideTimeline, Cue, Segment, Slide, VideoStream } from 'C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture'
+  import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/slide-capture')
+  // @ts-ignore
   export type { UdemyAssetDownloadUrl, UdemySupplementaryAsset, DownloadedResource, UdemyCurriculumItem, ProcessingState, MessageAction, MessagePayload } from 'C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/types'
   import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/types')
+  // @ts-ignore
+  export type { ZipEntry } from 'C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/zip-stream'
+  import('C:/Users/USER/Documents/.MYGITHUB/Udemy-Transcript-Scrapper/src/utils/zip-stream')
 }

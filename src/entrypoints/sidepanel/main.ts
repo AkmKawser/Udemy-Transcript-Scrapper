@@ -85,6 +85,12 @@ downloadState.watch((newState) => {
   }
 });
 
+// The panel stays open, so follow the user between tabs and pages
+browser.tabs.onActivated.addListener(() => syncWithActiveTab());
+browser.tabs.onUpdated.addListener((_id, change, tab) => {
+  if (tab.active && change.status === 'complete') syncWithActiveTab();
+});
+
 // Render Function
 function render(state: ProcessingState) {
   if (!state) return;

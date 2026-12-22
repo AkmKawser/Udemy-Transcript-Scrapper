@@ -12,6 +12,14 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 export default defineBackground(() => {
+  // Chrome only; Firefox has its own sidebar button
+  (browser as any).sidePanel
+    ?.setPanelBehavior({ openPanelOnActionClick: true })
+    .catch((err: unknown) => console.error(err));
+  if ((browser as any).sidebarAction) {
+    browser.action.onClicked.addListener(() => (browser as any).sidebarAction.toggle());
+  }
+
   browser.runtime.onMessage.addListener((message: any, _sender, sendResponse) => {
     if (message?.action === 'FETCH_BINARY' && typeof message.url === 'string') {
       (async () => {
