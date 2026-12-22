@@ -10,7 +10,8 @@ A lightweight Manifest V3 browser extension built with [WXT](https://wxt.dev/) a
 - **Lecture Resource Downloading**: Automatically downloads attached lecture resources (PDFs, ZIPs, source code files, slides, and external links) and organizes them inside each chapter folder.
 - **Fast Concurrent Scraping**: Uses parallel worker pools and bulk preloaded metadata for rapid course extraction.
 - **Slide notes**: every video lecture becomes a note with each slide picture (up to 1920x1080), the time it was on screen and what was said then. Built for handing to an AI model that recreates the slides.
-- **Pause, Resume and Stop**: pause keeps your progress, stop discards it.
+- **Pause, Resume and Stop**: nothing downloaded is lost. Stopping, closing the tab or losing the connection keeps each finished lecture.
+- **Saved courses**: unfinished courses are listed with their progress, ready to **Continue** later, even after a restart or after downloading other courses. **Remove** deletes a course's saved progress.
 - **Turbo**: reads 4 videos at once. Turn it off if your computer or connection struggles.
 - **Timer**: time passed and estimated time left while downloading, then the total.
 - **Side panel**: stays open while you click elsewhere or switch tabs.
@@ -35,7 +36,13 @@ All screenshots use a made-up demo course.
 | Paused | Finished |
 |:---:|:---:|
 | <img src="docs/screenshots/panel-paused.png" width="360" alt="Side panel paused, with Resume and Stop"> | <img src="docs/screenshots/panel-done.png" width="360" alt="Side panel after finishing, with the total time and Download Again"> |
-| **Resume** where you left off, or **Stop** to discard. | Total time taken, and a note about videos without slides. |
+| **Resume** where you left off, or **Stop** and continue another time. | Total time taken, and a note about videos without slides. |
+
+### Saved courses
+
+<p align="center"><img src="docs/screenshots/panel-saved.png" width="360" alt="Saved courses list under a running download, with Continue and Remove buttons"></p>
+
+Progress is kept in the browser's storage for udemy.com, so clearing that site's data removes it. A video that was only partly read starts again from its beginning.
 
 ### A video lecture's note
 
@@ -56,7 +63,7 @@ One folder per chapter and lecture, with attached files beside the note.
 ```text
 ├── dist/                                 # Compiled extension builds & release zip files
 │   ├── chrome-mv3/                       # Unpacked Chrome MV3 extension (load in chrome://extensions)
-│   └── udemy-transcript-scrapper-1.6.1-chrome.zip # Packaged release zip
+│   └── udemy-transcript-scrapper-1.7.0-chrome.zip # Packaged release zip
 ├── src/                                  # Extension source code
 │   ├── assets/                           # Extension icons and graphics
 │   ├── entrypoints/                      # Side panel UI, background worker, and content script
@@ -139,10 +146,10 @@ npm run build:firefox
 Package the extension into ready-to-publish `.zip` files for Web Store distribution or GitHub Releases:
 
 ```bash
-# Chrome zip (dist/udemy-transcript-scrapper-1.6.1-chrome.zip)
+# Chrome zip (dist/udemy-transcript-scrapper-1.7.0-chrome.zip)
 npm run zip
 
-# Firefox zip (dist/udemy-transcript-scrapper-1.6.1-firefox.zip)
+# Firefox zip (dist/udemy-transcript-scrapper-1.7.0-firefox.zip)
 npm run zip:firefox
 ```
 
@@ -158,7 +165,7 @@ You can install this extension directly into any Chromium-based browser (**Googl
 
 1. **Download the Release ZIP**:
    - Go to the [Releases](https://github.com/AkmKawser/Udemy-Transcript-Scrapper/releases) page.
-   - Download the latest `udemy-transcript-scrapper-1.6.1-chrome.zip`.
+   - Download the latest `udemy-transcript-scrapper-1.7.0-chrome.zip`.
 2. **Extract the ZIP file**:
    - Right-click the downloaded `.zip` file and select **Extract All...** (or unpack it using 7-Zip / WinRAR).
    - Extract it to a permanent folder on your computer (e.g. `Documents/Extensions/udemy-transcript-scrapper`).
@@ -212,7 +219,7 @@ If you have cloned this repository locally, you can build and load the unpacked 
 
 1. Log in at [Udemy.com](https://www.udemy.com) and open any enrolled course's lecture player (`https://www.udemy.com/course/.../learn/lecture/...`).
 2. Click the **Udemy Transcript Scrapper** icon. A side panel opens.
-3. Click **Start Download**. Keep the Udemy tab open until the zip is saved; you can use other tabs meanwhile. **Pause** and **Resume** are available while it runs; **Stop** cancels it and saves nothing.
+3. Click **Start Download**. Keep the Udemy tab open until the zip is saved; you can use other tabs meanwhile. **Pause** and **Resume** are available while it runs; **Stop** ends it and keeps the finished lectures, so you can continue later from **Saved courses**.
 
 Slides are the slowest part, so a long course still takes a while and produces a large zip.
 

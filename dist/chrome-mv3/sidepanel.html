@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Udemy Transcript Scrapper</title>
-  <script type="module" crossorigin src="/chunks/sidepanel-BhtQJn2i.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/sidepanel-ChSvgnhs.css">
+  <script type="module" crossorigin src="/chunks/sidepanel-CjZW2EKG.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/sidepanel-Ck7jGPrA.css">
 </head>
 <body>
   <div class="app">
@@ -22,7 +22,8 @@
           <div id="fill" class="fill" style="width: 0%"></div>
         </div>
         <div class="stats">
-          <span id="count">0 / 0</span>
+          <strong id="percent" class="percent">0%</strong>
+          <span id="count"></span>
         </div>
       </div>
 
@@ -38,6 +39,11 @@
       <button id="btn-pause" class="btn warning hidden">Pause</button>
       <button id="btn-stop" class="btn danger hidden">Stop</button>
     </div>
+
+    <section id="saved" class="saved hidden">
+      <h3>Saved courses</h3>
+      <ul id="saved-list"></ul>
+    </section>
   </div>
 </body>
 </html>

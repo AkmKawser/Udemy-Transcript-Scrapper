@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0 - 2026-12-23
+- **Continue later.** Each finished lecture is saved, so a stopped or interrupted download carries on from there.
+- **Saved courses** list with progress, **Continue** and **Remove**.
+- **Stop** now keeps progress instead of discarding it.
+- A lost internet connection pauses the download instead of skipping lectures.
+- **Resume** works from any tab, and right after **Pause**.
+- The progress bar now measures all lectures from start to end, and the whole course's percentage is shown large.
+
 ## 1.6.1 - 2026-12-22
 - Pause and Stop now reach the downloading tab even when another tab is in front, so the clock stops.
 - The Paused status is shown in orange.
