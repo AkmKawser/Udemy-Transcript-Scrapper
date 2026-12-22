@@ -1,5 +1,5 @@
 import { defineContentScript, browser } from '#imports';
-import { downloadState } from '@/utils/storage';
+import { getState, setState, emptyState } from '@/utils/storage';
 import { MessagePayload, DownloadedResource, ProcessingState } from '@/utils/types';
 import {
   getCourseId,
@@ -18,6 +18,7 @@ import { loadCourse, saveLecture, deleteCourse, deleteCoursesExcept } from '@/ut
 
 const CONCURRENCY = 5;
 // Each video being read takes memory and bandwidth
+// Shared by all courses downloading at once
 const TURBO_VIDEOS = 4;
 
 export default defineContentScript({
@@ -40,7 +41,7 @@ export default defineContentScript({
     const failedVideos = new Set<number>();
     const videoShares = new Map<number, number>();
     let courseUrl = '';
-    let isReplaced = false; // another download took over the panel
+    let myCourseId: number | null = null; // the course this tab downloads
     let writing = Promise.resolve();
 
     /** Keeps the course's place in the "Saved courses" list. */
@@ -48,7 +49,8 @@ export default defineContentScript({
       const courseId = state.courseId;
       if (!courseId || state.status === 'idle') return Promise.resolve();
       const { done, total } = countProgress(state.curriculum, readVideos);
-      writing = writing.then(async () => {
+      // The list is shared by every course tab, so one writes at a time
+      writing = writing.then(async () => { await navigator.locks.request('uts-history', async () => {
         const all = await courseHistory.getValue();
         const before = all[courseId];
         const completed = state.status === 'completed';
@@ -66,7 +68,7 @@ export default defineContentScript({
             updatedAt: Date.now(),
           },
         });
-      });
+      }); });
       return writing;
     };
 
@@ -79,7 +81,6 @@ export default defineContentScript({
         timing = { elapsedMs: elapsed(timing, now) };
       }
       await remember(next, elapsed(timing, now));
-      if (isReplaced) return;
       // Every save shows the same measure, whichever phase made it
       let shown = {};
       if (next.curriculum.length) {
@@ -96,7 +97,7 @@ export default defineContentScript({
           percent: complete ? 100 : all.percent,
         };
       }
-      await downloadState.setValue({
+      await setState({
         ...next,
         percent: undefined,
         ...shown,
@@ -133,15 +134,11 @@ export default defineContentScript({
       slideNotes.clear();
       readVideos.clear();
       timing = {};
+      if (!myCourseId) return;
       await save({
-        ...(await downloadState.getValue()),
-        status: 'idle',
-        courseId: null,
-        totalLectures: 0,
-        completedLectures: 0,
+        ...emptyState(myCourseId),
+        courseTitle: (await getState(myCourseId)).courseTitle,
         currentTask: 'Stopped. Progress is kept in Saved courses.',
-        logs: [],
-        curriculum: [],
         lastUpdated: Date.now(),
       });
     };
@@ -151,7 +148,6 @@ export default defineContentScript({
       isRunning = true;
       isPaused = false;
       isStopped = false;
-      isReplaced = false;
       isOffline = false;
       courseUrl = location.href;
       const myRun = ++runId;
@@ -161,8 +157,9 @@ export default defineContentScript({
       hasRun = true;
 
       try {
-        let state = await downloadState.getValue();
         const currentCourseId = getCourseId();
+        myCourseId = currentCourseId;
+        let state = emptyState(currentCourseId);
 
         // --- Initialization Phase: what was saved before is not fetched again ---
         lectureResourcesMap.clear();
@@ -367,7 +364,8 @@ export default defineContentScript({
           });
         };
 
-        const slideWorker = async () => {
+        // A slot is one of the videos the computer reads at a time, whichever course
+        const slideWorker = async (_: unknown, slot: number) => {
           while (!stopped()) {
             const pos = nextVideo++;
             if (pos >= videos.length) break;
@@ -384,15 +382,22 @@ export default defineContentScript({
                 void report(`${item.title} (${percent}%)`);
               };
               try {
-                progress(0);
-                const result = await captureLecture(
-                  courseId,
-                  state.courseTitle.replace(/^Course:\s*/, ''),
-                  item.id,
-                  progress,
-                  stopped
-                );
-                if (stopped()) break;
+                const result = await navigator.locks.request(`uts-video-${slot}`, async () => {
+                  if (stopped()) return null;
+                  progress(0);
+                  // A pause frees the slot even if this video never answers
+                  return Promise.race([
+                    captureLecture(
+                      courseId,
+                      state.courseTitle.replace(/^Course:\s*/, ''),
+                      item.id,
+                      progress,
+                      stopped
+                    ),
+                    halted.then(() => null),
+                  ]);
+                });
+                if (!result || stopped()) break;
                 await saveLecture(courseId, item.id, {
                   video: { note: result.note, blank: !result.count },
                 });
@@ -478,9 +483,9 @@ export default defineContentScript({
       } catch (e: any) {
         if (isStopped) return; // the finally below resets
         console.error(e);
-        const latest = await downloadState.getValue();
+        if (!myCourseId) return;
         await save({
-          ...latest,
+          ...(await getState(myCourseId)),
           status: 'error',
           currentTask: `Error: ${e.message}`,
         });
@@ -497,9 +502,8 @@ export default defineContentScript({
       if (queued || (isRunning && !isPaused)) return;
       queued = true;
       // Show at once that the click worked, while the paused run winds down
-      if (isRunning) {
-        void downloadState
-          .getValue()
+      if (isRunning && myCourseId) {
+        void getState(myCourseId)
           .then((s) => {
             if (queued) return save({ ...s, status: 'running', currentTask: 'Resuming...' });
           });
@@ -532,17 +536,11 @@ export default defineContentScript({
           }
           return false;
         } else if (message.action === 'IS_RUNNING') {
-          sendResponse({ running: isRunning });
+          sendResponse({ running: isRunning, courseId: myCourseId });
           return false;
         } else if (message.action === 'HAS_PAUSED') {
           // Which course this tab could resume right now
-          let courseId: number | null = null;
-          try {
-            courseId = getCourseId();
-          } catch {
-            // not a course page
-          }
-          sendResponse({ courseId: hasRun ? courseId : null });
+          sendResponse({ courseId: hasRun ? myCourseId : null });
           return false;
         } else if (message.action === 'START') {
           turbo = message.turbo !== false;
@@ -559,12 +557,12 @@ export default defineContentScript({
           sendResponse({ ok: true });
           return false;
         } else if (message.action === 'STOP') {
+          if (message.courseId !== myCourseId) return false; // another course's tab
           if (isZipping) {
             sendResponse({ ok: false });
             return false;
           }
           isStopped = true;
-          isReplaced = false;
           queued = false;
           isPaused = true;
           if (isRunning) {
@@ -576,28 +574,13 @@ export default defineContentScript({
           reset().then(() => sendResponse({ ok: true }));
           return true;
         } else if (message.action === 'PAUSE') {
-          // The panel asks every Udemy tab; only the one downloading may answer for it
-          if (!isRunning) {
-            sendResponse({ ok: false });
-            return false;
-          }
+          // Only the tab downloading that course may answer for it
+          if (!isRunning || !myCourseId || message.courseId !== myCourseId) return false;
           isPaused = true;
           queued = false;
           halt();
-          if (message.replaced) {
-            isReplaced = true;
-            sendResponse({ ok: true });
-            return false;
-          }
-          downloadState
-            .getValue()
-            .then((s) =>
-              save({
-                ...s,
-                status: 'paused',
-                currentTask: 'Paused by user.',
-              })
-            )
+          getState(myCourseId)
+            .then((s) => save({ ...s, status: 'paused', currentTask: 'Paused by user.' }))
             .then(() => sendResponse({ ok: true }));
           return true;
         }

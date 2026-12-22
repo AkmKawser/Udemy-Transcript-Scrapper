@@ -21,21 +21,27 @@ export default defineBackground(() => {
     browser.action.onClicked.addListener(() => (browser as any).sidebarAction.toggle());
   }
 
-  // A page cannot choose a folder for its download, so the zip is moved there as it starts
+  // A page cannot choose a folder for its download, so zips are moved there as they start.
+  // Chrome allows one listener, so it serves every course that is finishing.
+  const zips = new Set<string>();
+  const listener = (item: any, suggest: (s?: object) => void) => {
+    if (!item.url.startsWith('blob:https://www.udemy.com/') || !zips.delete(item.filename)) {
+      suggest();
+      return;
+    }
+    // Answer first: Chrome ignores a suggestion from a listener already removed
+    suggest({ filename: `${ROOT_FOLDER}/${item.filename}`, conflictAction: 'uniquify' });
+    if (!zips.size) (globalThis as any).chrome.downloads.onDeterminingFilename.removeListener(listener);
+  };
   const nameZip = (name: string) => {
-    const api = (globalThis as any).chrome?.downloads;
-    if (!api?.onDeterminingFilename) return false; // Firefox: it stays in Downloads
-    const listener = (item: any, suggest: (s?: object) => void) => {
-      if (!item.url.startsWith('blob:https://www.udemy.com/') || !item.filename.endsWith('.zip')) {
-        suggest();
-        return;
-      }
-      // Answer first: Chrome ignores a suggestion from a listener already removed
-      suggest({ filename: `${ROOT_FOLDER}/${name}`, conflictAction: 'uniquify' });
-      api.onDeterminingFilename.removeListener(listener);
-    };
-    api.onDeterminingFilename.addListener(listener);
-    setTimeout(() => api.onDeterminingFilename.removeListener(listener), 60_000);
+    const event = (globalThis as any).chrome?.downloads?.onDeterminingFilename;
+    if (!event) return false; // Firefox: it stays in Downloads
+    zips.add(name);
+    if (!event.hasListener(listener)) event.addListener(listener);
+    setTimeout(() => {
+      zips.delete(name);
+      if (!zips.size) event.removeListener(listener);
+    }, 60_000);
     return true;
   };
 

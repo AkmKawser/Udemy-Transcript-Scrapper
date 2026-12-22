@@ -76,13 +76,13 @@ export interface ProcessingState {
   expectedEnd?: number;
 }
 
-export type MessageAction = 'START' | 'PAUSE' | 'RESUME' | 'STOP' | 'GET_COURSE_INFO' | 'CLEANUP' | 'SAVE_FILE' | 'IS_RUNNING' | 'HAS_PAUSED' | 'FETCH_BINARY';
+export type MessageAction = 'START' | 'PAUSE' | 'RESUME' | 'STOP' | 'GET_COURSE_INFO' | 'CLEANUP' | 'IS_RUNNING' | 'HAS_PAUSED' | 'FETCH_BINARY';
 
 export interface MessagePayload {
   action: MessageAction;
   url?: string;
   /** read several videos at once */
   turbo?: boolean;
-  /** pausing because another download is starting */
-  replaced?: boolean;
+  /** which course Pause or Stop is meant for */
+  courseId?: number;
 }

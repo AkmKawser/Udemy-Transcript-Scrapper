@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { downloadState } from '@/utils/storage';
+import { allStates, getState, setState, emptyState, watchStates } from '@/utils/storage';
 import { ProcessingState } from '@/utils/types';
 import { elapsed, formatDuration } from '@/utils/timing';
 import { courseHistory, CourseEntry } from '@/utils/history';
@@ -26,15 +26,16 @@ const els = {
   stop: getElement<HTMLButtonElement>('btn-stop'),
   turbo: getElement<HTMLInputElement>('turbo'),
   saved: getElement<HTMLElement>('saved'),
-  savedList: getElement<HTMLElement>('saved-list')
+  savedList: getElement<HTMLElement>('saved-list'),
+  others: getElement<HTMLElement>('others'),
+  othersList: getElement<HTMLElement>('others-list')
 };
 
 els.turbo.checked = localStorage.getItem('turbo') !== 'off';
 els.turbo.addEventListener('change', () => localStorage.setItem('turbo', els.turbo.checked ? 'on' : 'off'));
 
-let activeTabCourseTitle = '';
-let isDifferentCourse = false;
 let shown: ProcessingState | null = null; // the state whose clock is on screen
+let shownId: number | null = null; // the course the top buttons act on
 
 function renderTime() {
   if (!shown?.elapsedMs && !shown?.runStartedAt) {
@@ -62,47 +63,40 @@ function renderTime() {
 }
 setInterval(renderTime, 1000);
 
-async function syncWithActiveTab() {
-  try {
-    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (tab?.url?.includes('udemy.com/course/')) {
-      if (tab.title) {
-        activeTabCourseTitle = tab.title.split('|')[0].trim();
-      }
+const isActive = (s: ProcessingState) => s.status === 'running' || s.status === 'paused';
 
-      // Query content script to check if the current active tab is a new course
-      if (tab.id) {
-        try {
-          const courseInfo = await browser.tabs.sendMessage(tab.id, { action: 'GET_COURSE_INFO' });
-          if (courseInfo?.courseId) {
-            const savedState = await downloadState.getValue();
-            // If the active tab is on a different course than the stored state
-            if (savedState.courseId && savedState.courseId !== courseInfo.courseId) {
-              isDifferentCourse = true;
-              if (savedState.status !== 'running') {
-                renderNewCourse(courseInfo.courseTitle || activeTabCourseTitle);
-                void renderSaved();
-                return;
-              }
-            } else if (savedState.courseId === courseInfo.courseId) {
-              isDifferentCourse = false;
-            }
-          }
-        } catch {
-          // Content script may not have responded; fallback to storage
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Error syncing with active tab:', err);
-  }
+let refreshes = 0;
+/**
+ * The top shows the course of the tab in front (or, elsewhere, the latest one);
+ * other courses still running or paused are listed under it.
+ */
+async function refresh() {
+  const turn = ++refreshes;
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  const info = tab?.id && tab.url?.includes('udemy.com/course/')
+    ? await ask(tab.id, { action: 'GET_COURSE_INFO' })
+    : undefined;
+  const states = (await allStates()).sort((a, b) => b.lastUpdated - a.lastUpdated);
+  if (turn !== refreshes) return; // a newer refresh is on its way
 
-  const state = await downloadState.getValue();
-  render(state);
+  const main = info?.courseId
+    ? states.find((s) => s.courseId === info.courseId)
+    : (states.find(isActive) ?? states[0]);
+  if (main) render(main);
+  else if (info?.courseId) renderNewCourse(info.courseTitle);
+  else render({ ...emptyState(), currentTask: 'Waiting to start...' });
+
+  const others = states
+    .filter((s) => isActive(s) && s !== main)
+    .sort((a, b) => a.courseId! - b.courseId!);
+  els.others.classList.toggle('hidden', !others.length);
+  els.othersList.replaceChildren(...others.map(activeRow));
+  await renderSaved();
 }
 
 function renderNewCourse(title: string) {
   shown = null;
+  shownId = null;
   renderTime();
   els.title.textContent = title || 'Current Course';
   els.badge.textContent = 'READY';
@@ -135,26 +129,50 @@ async function labelStart() {
   els.task.textContent = `${entry.done} of ${entry.total} lectures already saved.`;
 }
 
-/** The list of courses, except the one shown above as running or paused. */
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '') {
+  const node = document.createElement(tag);
+  node.className = cls;
+  node.textContent = text;
+  return node;
+}
+
+/** A course downloading (or paused) besides the one shown on top. */
+function activeRow(state: ProcessingState) {
+  const id = state.courseId!;
+  const percent = state.percent ?? 0;
+  const row = el('li', '');
+  const bar = el('div', 'progress-bar');
+  const fill = el('div', 'fill');
+  fill.style.width = `${percent}%`;
+  bar.append(fill);
+  const paused = state.status === 'paused';
+  const toggle = el('button', paused ? 'btn secondary' : 'btn warning', paused ? 'Resume' : 'Pause');
+  toggle.addEventListener('click', () => (paused ? resume(id) : halt('PAUSE', id)));
+  const stop = el('button', 'btn danger', 'Stop');
+  stop.addEventListener('click', () => halt('STOP', id));
+  const buttons = el('div', 'actions');
+  buttons.append(toggle, stop);
+  row.append(
+    el('div', 'name', state.courseTitle.replace(/^Course:\s*/, '')),
+    el('strong', 'percent', `${percent}%`),
+    bar,
+    el('div', 'info', state.currentTask),
+    buttons
+  );
+  return row;
+}
+
+/** The list of saved courses, except those running or paused. */
 async function renderSaved() {
-  const state = await downloadState.getValue();
-  const shownAbove =
-    !isDifferentCourse && (state.status === 'running' || state.status === 'paused');
-  const busy = shownAbove ? state.courseId : null;
+  const busy = new Set((await allStates()).filter(isActive).map((s) => s.courseId));
   const entries = Object.values(await courseHistory.getValue())
-    .filter((c) => c.courseId !== busy && c.total > 0)
+    .filter((c) => !busy.has(c.courseId) && c.total > 0)
     .sort((a, b) => b.updatedAt - a.updatedAt);
   els.saved.classList.toggle('hidden', !entries.length);
   els.savedList.replaceChildren(...entries.map(savedRow));
 }
 
 function savedRow(entry: CourseEntry) {
-  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '') => {
-    const node = document.createElement(tag);
-    node.className = cls;
-    node.textContent = text;
-    return node;
-  };
   const row = el('li', '');
   const percent = entry.total ? Math.floor((entry.done / entry.total) * 100) : 0;
   const bar = el('div', 'progress-bar');
@@ -216,13 +234,9 @@ async function open(entry: CourseEntry, show = true) {
   await startIn(tabId, 'START');
 }
 
-/** Only one course downloads at a time; the others stay in the list. */
+/** Courses in other tabs carry on: each tab downloads its own. */
 async function startIn(tabId: number, action: 'START' | 'RESUME') {
-  for (const tab of await udemyTabs()) {
-    if (tab.id !== tabId) await ask(tab.id!, { action: 'PAUSE', replaced: true });
-  }
   await browser.tabs.sendMessage(tabId, { action, turbo: els.turbo.checked });
-  isDifferentCourse = false;
 }
 
 /**
@@ -230,59 +244,53 @@ async function startIn(tabId: number, action: 'START' | 'RESUME') {
  * paused here: it goes to the list, from which it can be continued.
  */
 async function checkInterrupted() {
-  const state = await downloadState.getValue();
-  if (state.status !== 'running' && state.status !== 'paused') return;
-  for (const tab of await udemyTabs()) {
-    if (state.status === 'running') {
-      if ((await ask(tab.id!, { action: 'IS_RUNNING' }))?.running) return;
-    } else if ((await ask(tab.id!, { action: 'HAS_PAUSED' }))?.courseId === state.courseId) {
-      return;
+  for (const state of (await allStates()).filter(isActive)) {
+    let alive = false;
+    for (const tab of await udemyTabs()) {
+      const reply = await ask(tab.id!, { action: state.status === 'running' ? 'IS_RUNNING' : 'HAS_PAUSED' });
+      if (reply?.courseId !== state.courseId) continue;
+      if (state.status === 'paused' || reply.running) alive = true;
     }
+    if (alive) continue;
+    const latest = await getState(state.courseId!);
+    if (latest.status !== state.status) continue;
+    await setState({
+      ...latest,
+      status: 'idle',
+      currentTask: 'Interrupted. Your progress is in Saved courses.',
+      runStartedAt: undefined,
+      elapsedMs: (await courseHistory.getValue())[latest.courseId!]?.elapsedMs,
+    });
   }
-  const latest = await downloadState.getValue();
-  if (latest.status !== state.status || latest.courseId !== state.courseId) return;
-  await downloadState.setValue({
-    ...latest,
-    status: 'idle',
-    currentTask: 'Interrupted. Your progress is in Saved courses.',
-    runStartedAt: undefined,
-    elapsedMs: (await courseHistory.getValue())[latest.courseId!]?.elapsedMs,
-  });
 }
 
 // Button Actions, ready before the slower checks below
 els.start.addEventListener('click', () => send('START'));
-els.resume.addEventListener('click', () => resume());
-els.pause.addEventListener('click', () => halt('PAUSE'));
-els.stop.addEventListener('click', () => halt('STOP'));
+els.resume.addEventListener('click', () => resume(shownId));
+els.pause.addEventListener('click', () => halt('PAUSE', shownId));
+els.stop.addEventListener('click', () => halt('STOP', shownId));
 
 // 1. Initial Sync & Render
-await syncWithActiveTab();
+await refresh();
 await checkInterrupted();
-await renderSaved();
 courseHistory.watch(() => void renderSaved());
 browser.tabs.onRemoved.addListener(() => void checkInterrupted());
 
 // 2. Watch for changes (Reactive)
-downloadState.watch((newState) => {
-  void renderSaved();
-  if (!isDifferentCourse || newState.status === 'running') {
-    render(newState);
-  }
-});
+watchStates(() => void refresh());
 
 // The panel stays open, so follow the user between tabs and pages
-browser.tabs.onActivated.addListener(() => syncWithActiveTab());
+browser.tabs.onActivated.addListener(() => void refresh());
 browser.tabs.onUpdated.addListener((_id, change, tab) => {
   if (change.status !== 'complete') return;
   void checkInterrupted();
-  if (tab.active) syncWithActiveTab();
+  if (tab.active) void refresh();
 });
 
 // Render Function
 function render(state: ProcessingState) {
-  if (!state) return;
   shown = state;
+  shownId = state.courseId;
   renderTime();
 
   // Text
@@ -321,22 +329,20 @@ function render(state: ProcessingState) {
 
 // Button Actions
 /**
- * Pause and Stop go to every Udemy course tab, as the one downloading is often
- * not the one in front.
+ * Pause and Stop go to every Udemy course tab, naming the course, as the tab
+ * downloading it is often not the one in front.
  */
-async function halt(action: 'PAUSE' | 'STOP') {
+async function halt(action: 'PAUSE' | 'STOP', courseId: number | null) {
+  if (!courseId) return;
   const tabs = await udemyTabs();
   const replies = await Promise.all(
-    tabs.map((tab) => browser.tabs.sendMessage(tab.id!, { action }).catch(() => undefined))
+    tabs.map((tab) => ask(tab.id!, { action, courseId }))
   );
-  isDifferentCourse = false;
-  // Nothing is downloading (its tab was closed or refreshed): correct what is shown
-  const unhandled =
-    action === 'PAUSE' ? !replies.some((r) => r?.ok) : !replies.some((r) => r !== undefined);
-  if (!unhandled) return;
-  const state = await downloadState.getValue();
-  if (state.status !== 'running' && state.status !== 'paused') return;
-  await downloadState.setValue({
+  // Nothing is downloading it (its tab was closed or refreshed): correct what is shown
+  if (replies.some((r) => r !== undefined)) return;
+  const state = await getState(courseId);
+  if (!isActive(state)) return;
+  await setState({
     ...state,
     status: action === 'PAUSE' ? 'paused' : 'idle',
     currentTask: action === 'PAUSE' ? 'Paused by user.' : 'Stopped. Progress is kept in Saved courses.',
@@ -344,9 +350,8 @@ async function halt(action: 'PAUSE' | 'STOP') {
   });
 }
 
-/** Resumes the paused course in its own tab, whichever tab is in front. */
-async function resume() {
-  const { courseId } = await downloadState.getValue();
+/** Resumes a paused course in its own tab, whichever tab is in front. */
+async function resume(courseId: number | null) {
   const entry = courseId ? (await courseHistory.getValue())[courseId] : undefined;
   if (entry) await open(entry, false);
   else await send('RESUME');
