@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseVtt, diffRatio, isBlank, SlideTimeline, toSentences, buildSlidesMarkdown, pickMp4, sampleTimes, bestVariant, smallVariant,
+  parseVtt, diffRatio, isBlank, SlideTimeline, toSentences, buildSlidesMarkdown, pickMp4, sampleTimes, bestVariant, smallVariant, pickSmallMp4,
 } from '../src/utils/slide-capture.ts';
 
 // Real thumbnail size: white slide, dark title bar, plus dark blocks [x, y, w, h]
@@ -128,4 +128,10 @@ test('smallVariant picks the smallest picture that is at least 360 high', () => 
   assert.equal(smallVariant(list, 'https://cdn.test/a/m.m3u8'), 'https://cdn.test/a/640x360.m3u8');
   assert.equal(smallVariant('#EXT-X-STREAM-INF:RESOLUTION=426x240\nlow.m3u8', 'https://cdn.test/a/m.m3u8'), 'https://cdn.test/a/low.m3u8');
   assert.equal(smallVariant('#EXTM3U', 'https://cdn.test/a.m3u8'), null);
+});
+
+test('pickSmallMp4 takes the smallest mp4 of at least 360', () => {
+  const mp4 = (label: string) => ({ type: 'video/mp4', label, file: label });
+  assert.equal(pickSmallMp4([mp4('720'), mp4('144'), mp4('360'), { type: 'application/x-mpegURL', label: 'auto', file: 'a' }]), '360');
+  assert.equal(pickSmallMp4([mp4('144'), mp4('240')]), null);
 });

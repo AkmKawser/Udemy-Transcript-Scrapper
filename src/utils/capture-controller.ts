@@ -1,8 +1,8 @@
 /**
  * Reads a lecture video in a hidden player and keeps one image per slide,
  * with the matching transcript. Nothing plays on screen.
- * A small version of the video is searched for slide changes; only the slides
- * themselves are then fetched from the sharpest one.
+ * A small version of the video is downloaded and searched for slide changes;
+ * only the slides themselves are then fetched from the sharpest one.
  */
 import {
   SlideTimeline,
@@ -14,6 +14,8 @@ import {
 import { getLectureMedia } from './udemy-api';
 
 const WAIT_MS = 30_000;
+const DOWNLOAD_MS = 120_000;
+const PICTURE_PLAYERS = 3; // fetching a picture is mostly waiting for the network
 
 function waitFor(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', start: () => void) {
   return new Promise<void>((resolve, reject) => {
@@ -52,6 +54,21 @@ function draw(video: HTMLVideoElement, width: number, height: number) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(video, 0, 0, width, height);
   return { canvas, ctx };
+}
+
+/**
+ * The whole small video, kept in memory: searching a local copy is many times
+ * faster than seeking over the network. Null when it cannot be fetched.
+ */
+async function download(url: string | null): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_MS) });
+    return response.ok ? URL.createObjectURL(await response.blob()) : null;
+  } catch (err) {
+    console.info('[Udemy Transcript Scrapper] Searching the video online instead:', err);
+    return null;
+  }
 }
 
 async function seek(video: HTMLVideoElement, time: number) {
@@ -104,13 +121,15 @@ async function readLecture(
   isCancelled: () => boolean
 ): Promise<LectureSlides> {
   const scan = hiddenPlayer();
-  const sharp = hiddenPlayer();
+  const sharp: HTMLVideoElement[] = [];
+  let local: string | null = null;
   try {
-    const { title, videoUrls, scanUrls, cues } = await getLectureMedia(courseId, lectureId);
+    const { title, videoUrls, scanUrls, scanFile, cues } = await getLectureMedia(courseId, lectureId);
     const cancelled = { title, count: 0, note: null };
 
     // 1. Find when each new picture appears
-    await load(scan, scanUrls);
+    local = await download(scanFile);
+    await load(scan, local ? [local, ...scanUrls] : scanUrls);
     const duration = scan.duration;
     const timeline = new SlideTimeline();
     const shots: number[] = [];
@@ -123,15 +142,25 @@ async function readLecture(
     }
     unload(scan);
 
-    // 2. Take just those pictures at full quality
-    const images: string[] = [];
-    if (shots.length) await load(sharp, videoUrls);
-    for (const time of shots) {
-      if (isCancelled()) return cancelled;
-      await seek(sharp, time);
-      images.push(await jpeg(sharp));
-      onProgress(80 + Math.round((images.length / shots.length) * 20), images.length);
-    }
+    // 2. Take just those pictures at full quality, a few at a time
+    const images = new Array<string>(shots.length);
+    let next = 0;
+    let taken = 0;
+    const takePictures = async () => {
+      const video = hiddenPlayer();
+      sharp.push(video);
+      await load(video, videoUrls);
+      while (next < shots.length && !isCancelled()) {
+        const shot = next++;
+        await seek(video, shots[shot]);
+        images[shot] = await jpeg(video);
+        onProgress(80 + Math.round((++taken / shots.length) * 20), taken);
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(PICTURE_PLAYERS, shots.length) }, takePictures)
+    );
+    if (isCancelled()) return cancelled;
 
     const { segments } = timeline;
     const slides = segments.map((segment, i) => ({
@@ -145,7 +174,8 @@ async function readLecture(
     return { title, count: images.length, note };
   } finally {
     unload(scan);
-    unload(sharp);
+    sharp.forEach(unload);
+    if (local) URL.revokeObjectURL(local);
   }
 }
 

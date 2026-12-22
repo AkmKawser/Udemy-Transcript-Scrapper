@@ -11,7 +11,7 @@ import {
   base64ToUint8Array,
   stringToBuffer,
 } from './helpers';
-import { parseVtt, pickMp4, bestVariant, smallVariant, Cue } from './slide-capture';
+import { parseVtt, pickMp4, bestVariant, smallVariant, pickSmallMp4, Cue } from './slide-capture';
 import { htmlToMarkdown } from './html-to-markdown';
 
 /**
@@ -485,7 +485,13 @@ export const fetchTranscript = fetchLectureContent;
 export const getLectureMedia = async (
   courseId: number,
   lectureId: number
-): Promise<{ title: string; videoUrls: string[]; scanUrls: string[]; cues: Cue[] }> => {
+): Promise<{
+  title: string;
+  videoUrls: string[];
+  scanUrls: string[];
+  scanFile: string | null;
+  cues: Cue[];
+}> => {
   const url = `https://www.udemy.com/api-2.0/users/me/subscribed-courses/${courseId}/lectures/${lectureId}/?fields%5Blecture%5D=title%2Casset&fields%5Basset%5D=captions%2Cstream_urls%2Cmedia_sources%2Ccourse_is_drmed`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Udemy refused the lecture request (${response.status}).`);
@@ -530,5 +536,5 @@ export const getLectureMedia = async (
       console.info(`[Udemy Transcript Scrapper] Captions unavailable for lecture ${lectureId}:`, err);
     }
   }
-  return { title: data.title || `Lecture ${lectureId}`, videoUrls, scanUrls, cues };
+  return { title: data.title || `Lecture ${lectureId}`, videoUrls, scanUrls, scanFile: pickSmallMp4(data.asset?.stream_urls?.Video || []), cues };
 };

@@ -173,6 +173,14 @@ export function smallVariant(playlist: string, playlistUrl: string): string | nu
   return (all.find((v) => v.height >= 360) ?? all.pop())?.url ?? null;
 }
 
+/** The smallest plain mp4 that is still readable, small enough to download whole. */
+export function pickSmallMp4(streams: VideoStream[]): string | null {
+  const usable = streams
+    .filter((s) => s.type === 'video/mp4' && s.file && Number(s.label) >= 360)
+    .sort((a, b) => Number(a.label) - Number(b.label));
+  return usable[0]?.file ?? null;
+}
+
 const STEP_SECONDS = 0.5;
 
 /** Where to look in a video: twice a second, so picture times are that exact. */
