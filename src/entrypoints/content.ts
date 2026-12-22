@@ -252,7 +252,7 @@ export default defineContentScript({
               if (result.note) slideNotes.set(item.id, result.note);
               if (!result.count) skippedSlides.push(`${item.title}: the picture was blank.`);
             } catch (err: any) {
-              console.warn('[Udemy Transcript Scrapper] Slides skipped:', item.title, err);
+              console.info('[Udemy Transcript Scrapper] Slides skipped:', item.title, err);
               skippedSlides.push(`${item.title}: ${err.message}`);
             }
           }

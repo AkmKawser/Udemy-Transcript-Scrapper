@@ -39,7 +39,7 @@ async function load(video: HTMLVideoElement, urls: string[]) {
       return;
     } catch (err) {
       if (i === urls.length - 1) throw err;
-      console.warn('[Udemy Transcript Scrapper] Falling back to a smaller video:', err);
+      console.info('[Udemy Transcript Scrapper] Falling back to a smaller video:', err);
     }
   }
 }
@@ -130,7 +130,8 @@ export async function captureLecture(
   try {
     return await readLecture(...args);
   } catch (err) {
-    console.warn('[Udemy Transcript Scrapper] Trying the lecture again:', err);
+    if (String(err).includes('copy protected')) throw err; // trying again cannot help
+    console.info('[Udemy Transcript Scrapper] Trying the lecture again:', err);
     return readLecture(...args);
   }
 }

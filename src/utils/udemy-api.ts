@@ -492,7 +492,7 @@ export const getLectureMedia = async (
   const data = await response.json();
 
   if (data.asset?.course_is_drmed) {
-    throw new Error('This course is copy protected, so its slides cannot be captured.');
+    throw new Error('This video is copy protected, so its slides cannot be captured.');
   }
   // The streaming version goes up to 1080p; the plain mp4 usually stops at 720p
   const videoUrls: string[] = [];
@@ -505,7 +505,7 @@ export const getLectureMedia = async (
       const best = playlist.ok ? bestVariant(await playlist.text(), master) : null;
       if (best) videoUrls.push(best);
     } catch (err) {
-      console.warn(`[Udemy Transcript Scrapper] No streaming version for lecture ${lectureId}:`, err);
+      console.info(`[Udemy Transcript Scrapper] No streaming version for lecture ${lectureId}:`, err);
     }
   }
   const mp4 = pickMp4(data.asset?.stream_urls?.Video || []);
@@ -520,7 +520,7 @@ export const getLectureMedia = async (
       const vtt = await fetch(caption.url);
       if (vtt.ok) cues = parseVtt(await vtt.text());
     } catch (err) {
-      console.warn(`[Udemy Transcript Scrapper] Captions unavailable for lecture ${lectureId}:`, err);
+      console.info(`[Udemy Transcript Scrapper] Captions unavailable for lecture ${lectureId}:`, err);
     }
   }
   return { title: data.title || `Lecture ${lectureId}`, videoUrls, cues };
