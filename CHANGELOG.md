@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1 - 2026-12-22
+- Pause and Stop now reach the downloading tab even when another tab is in front, so the clock stops.
+- The Paused status is shown in orange.
+
 ## 1.6.0 - 2026-12-22
 - Faster slide capture: each video's small copy is downloaded once and searched locally, and slide pictures are fetched three at a time. About 1.7x faster on the three lectures compared, with the pictures still at full resolution.
 
