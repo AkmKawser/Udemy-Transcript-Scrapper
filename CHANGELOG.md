@@ -1,0 +1,21 @@
+# Changelog
+
+## 1.2.0 - 2026-12-22
+
+### Added
+- Slide notes in the course export: every video lecture becomes a note with each slide picture (up to 1920x1080, embedded in the `.md`), the time it was on screen and what was said then.
+- `_skipped.md` lists videos whose slides could not be read, for example DRM-protected ones.
+- Unit tests (`node --test test/*.test.ts`).
+
+### Changed
+- The popup is now a side panel that stays open while you click elsewhere.
+- Every lecture has its own folder inside its chapter.
+
+## 1.1.0 - 2026-11-09
+- Lecture resource downloading and faster parallel scraping.
+
+## 1.0.1 - 2026-11-07
+- Detect a new course URL and reset the popup.
+
+## 1.0.0 - 2026-11-03
+- First WXT release.

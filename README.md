@@ -9,8 +9,10 @@ A lightweight Manifest V3 browser extension built with [WXT](https://wxt.dev/) a
 - **Direct API & DOM Extraction**: Captures accurate transcripts and lecture text directly within your authenticated browser session without external bots or credentials.
 - **Lecture Resource Downloading**: Automatically downloads attached lecture resources (PDFs, ZIPs, source code files, slides, and external links) and organizes them inside each chapter folder.
 - **Fast Concurrent Scraping**: Uses parallel worker pools and bulk preloaded metadata for rapid course extraction.
+- **Slide notes**: every video lecture becomes a note with each slide picture (up to 1920x1080), the time it was on screen and what was said then. Built for handing to an AI model that recreates the slides.
+- **Side panel**: stays open while you click elsewhere or switch tabs.
 - **Markdown Formatting**: Converts HTML articles, transcripts, and code blocks into clean, structured Markdown.
-- **Bulk & Single Export**: Download transcripts and resources organized chapter-by-chapter alongside a merged `_Full.md` file in a single `.zip` archive.
+- **One-click course export**: **Start Download** saves the whole course as one `.zip`, one folder per lecture, plus a merged text-only `_Full.md`.
 - **Zero Configuration**: No `.env` or API tokens required—runs directly in your browser.
 - **Cross-Browser Support**: Built for Chromium browsers (Chrome, Edge, Brave) and Firefox.
 
@@ -21,20 +23,27 @@ A lightweight Manifest V3 browser extension built with [WXT](https://wxt.dev/) a
 ```text
 ├── dist/                                 # Compiled extension builds & release zip files
 │   ├── chrome-mv3/                       # Unpacked Chrome MV3 extension (load in chrome://extensions)
-│   └── udemy-transcript-scrapper-1.1.0-chrome.zip # Packaged release zip
+│   └── udemy-transcript-scrapper-1.2.0-chrome.zip # Packaged release zip
 ├── src/                                  # Extension source code
 │   ├── assets/                           # Extension icons and graphics
-│   ├── entrypoints/                      # Popup UI, background worker, and content script
+│   ├── entrypoints/                      # Side panel UI, background worker, and content script
 │   │   ├── background.ts                 # Background service worker for CORS-free resource fetching
 │   │   ├── content.ts                    # Content script for page DOM / API interactions
-│   │   └── popup/                        # Extension popup interface (HTML, TS, CSS)
+│   │   └── sidepanel/                    # Extension side panel interface (HTML, TS, CSS)
 │   └── utils/                            # Core utilities
+│       ├── capture-controller.ts         # Reads slides from a lecture video
+│       ├── slide-capture.ts              # Slide detection and transcript matching
+│       ├── zip-stream.ts                 # Memory-friendly zip writer
 │       ├── file-generator.ts             # Markdown and zip bundle generator
 │       ├── helpers.ts                    # DOM and text formatting helpers
 │       ├── html-to-markdown.ts           # HTML to Markdown converter
 │       ├── storage.ts                    # Extension state management
 │       ├── types.ts                      # TypeScript type definitions
 │       └── udemy-api.ts                  # Udemy internal API client
+├── test/                                 # Unit tests
+├── docs/                                 # Design notes
+├── CHANGELOG.md
+├── LICENSE
 ├── .gitattributes
 ├── .gitignore
 ├── package.json
@@ -79,8 +88,9 @@ npm run dev:firefox
 Generate production-ready extension builds:
 
 ```bash
-# Type check
+# Type check and tests (tests need Node 22.18+)
 npm run compile
+npm test
 
 # Build Chrome MV3 (dist/chrome-mv3)
 npm run build
@@ -96,10 +106,10 @@ npm run build:firefox
 Package the extension into ready-to-publish `.zip` files for Web Store distribution or GitHub Releases:
 
 ```bash
-# Chrome zip (dist/udemy-transcript-scrapper-1.1.0-chrome.zip)
+# Chrome zip (dist/udemy-transcript-scrapper-1.2.0-chrome.zip)
 npm run zip
 
-# Firefox zip (dist/udemy-transcript-scrapper-1.1.0-firefox.zip)
+# Firefox zip (dist/udemy-transcript-scrapper-1.2.0-firefox.zip)
 npm run zip:firefox
 ```
 
@@ -115,7 +125,7 @@ You can install this extension directly into any Chromium-based browser (**Googl
 
 1. **Download the Release ZIP**:
    - Go to the [Releases](https://github.com/AkmKawser/Udemy-Transcript-Scrapper/releases) page.
-   - Download the latest `udemy-transcript-scrapper-1.1.0-chrome.zip`.
+   - Download the latest `udemy-transcript-scrapper-1.2.0-chrome.zip`.
 2. **Extract the ZIP file**:
    - Right-click the downloaded `.zip` file and select **Extract All...** (or unpack it using 7-Zip / WinRAR).
    - Extract it to a permanent folder on your computer (e.g. `Documents/Extensions/udemy-transcript-scrapper`).
@@ -167,12 +177,40 @@ If you have cloned this repository locally, you can build and load the unpacked 
 
 ### 💡 How to Use the Extension on Udemy:
 
-1. Log in to your account at [Udemy.com](https://www.udemy.com) and open any enrolled course.
-2. Navigate to any lecture player (URL format: `https://www.udemy.com/course/.../learn/lecture/...`).
-3. Click the **Udemy Transcript Scrapper** icon in your browser toolbar.
-4. The popup will automatically detect the course title and lecture:
-   - Click **Download Current Lecture** to save the active transcript or article reading as a Markdown (`.md`) file.
-   - Click **Export Course Transcripts** to generate a complete `.zip` archive containing all sections and lectures formatted neatly.
+1. Log in at [Udemy.com](https://www.udemy.com) and open any enrolled course's lecture player (`https://www.udemy.com/course/.../learn/lecture/...`).
+2. Click the **Udemy Transcript Scrapper** icon. A side panel opens.
+3. Click **Start Download**. Keep the Udemy tab open until the zip is saved; you can use other tabs meanwhile. **Pause** and **Resume** are available while it runs.
+
+Slides take a while (roughly half a minute or more per 5 minutes of video), so a long course can take a long time and produce a large zip.
+
+### What is inside the zip
+
+```text
+Course_Transcripts.zip
+├── 01_Chapter/
+│   ├── 01_Lecture/
+│   │   └── 01_Lecture.md      # slides with times, pictures and words
+│   └── 02_Article/
+│       └── 02_Article.md
+├── Course_Full.md             # all text, no pictures
+└── _skipped.md                # only if some videos had no slides
+```
+
+A video note looks like this (pictures are embedded at the bottom of the same file):
+
+```markdown
+## Slide 3 (0:07 – 0:16)
+
+![Slide 3][image-3]
+
+The sentences spoken while this slide was on screen.
+```
+
+### Limits and responsible use
+
+- DRM-protected videos are not bypassed. Their transcripts are still saved and they are listed in `_skipped.md`.
+- Embedded pictures show in most Markdown viewers; some AI tools ignore them.
+- Use it for your own study of courses you are enrolled in. Do not share or publish course content.
 
 ---
 
