@@ -1,3 +1,4 @@
+import { ROOT_FOLDER } from '@/utils/course-folder';
 import { defineBackground, browser } from '#imports';
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
@@ -11,20 +12,6 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-/** Resolves once the file is on disk, so "saved" is only said when it is. */
-async function written(id: number) {
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    const [item] = await browser.downloads.search({ id });
-    if (!item) return;
-    // Chrome holds some file types until the user allows them; that is theirs to do
-    if (item.state === 'complete' || (item.danger && item.danger !== 'safe' && item.danger !== 'accepted')) return;
-    if (item.state === 'interrupted') throw new Error(item.error || 'download interrupted');
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error('writing the file took too long');
-}
-
 export default defineBackground(() => {
   // Chrome only; Firefox has its own sidebar button
   (browser as any).sidePanel
@@ -34,30 +21,28 @@ export default defineBackground(() => {
     browser.action.onClicked.addListener(() => (browser as any).sidebarAction.toggle());
   }
 
-  // Files arriving in pieces from the course page
-  const pieces = new Map<string, string[]>();
+  // A page cannot choose a folder for its download, so the zip is moved there as it starts
+  const nameZip = (name: string) => {
+    const api = (globalThis as any).chrome?.downloads;
+    if (!api?.onDeterminingFilename) return false; // Firefox: it stays in Downloads
+    const listener = (item: any, suggest: (s?: object) => void) => {
+      if (!item.url.startsWith('blob:https://www.udemy.com/') || !item.filename.endsWith('.zip')) {
+        suggest();
+        return;
+      }
+      // Answer first: Chrome ignores a suggestion from a listener already removed
+      suggest({ filename: `${ROOT_FOLDER}/${name}`, conflictAction: 'uniquify' });
+      api.onDeterminingFilename.removeListener(listener);
+    };
+    api.onDeterminingFilename.addListener(listener);
+    setTimeout(() => api.onDeterminingFilename.removeListener(listener), 60_000);
+    return true;
+  };
 
   browser.runtime.onMessage.addListener((message: any, _sender, sendResponse) => {
-    if (message?.action === 'SAVE_FILE') {
-      const parts = pieces.get(message.id) ?? [];
-      parts.push(message.piece);
-      if (!message.last) {
-        pieces.set(message.id, parts);
-        sendResponse({ ok: true });
-        return false;
-      }
-      pieces.delete(message.id);
-      browser.downloads
-        .download({
-          url: `data:application/octet-stream;base64,${parts.join('')}`,
-          filename: message.path,
-          conflictAction: 'overwrite',
-          saveAs: false,
-        })
-        .then(written)
-        .then(() => sendResponse({ ok: true }))
-        .catch((err: any) => sendResponse({ ok: false, error: `${message.path}: ${err?.message || err}` }));
-      return true;
+    if (message?.action === 'NAME_ZIP' && typeof message.name === 'string') {
+      sendResponse({ ok: nameZip(message.name) });
+      return false;
     }
     if (message?.action === 'FETCH_BINARY' && typeof message.url === 'string') {
       (async () => {
