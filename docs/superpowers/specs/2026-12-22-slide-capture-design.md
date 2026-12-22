@@ -9,7 +9,7 @@
 - The UI is a side panel, so it stays open while the user clicks elsewhere.
 
 ## How it works
-1. A hidden, muted player loads the sharpest stream (HLS, up to 1080p), falling back to the plain mp4. Nothing plays.
+1. A hidden, muted player loads a small stream (about 360p). Nothing plays. After the changes are found, only those moments are fetched from the sharpest stream (up to 1080p). Turbo does 4 videos at once.
 2. It seeks every 0.5 s. A picture counts once it holds still; small additions (labels, bullets) count, a moving cursor does not.
 3. This gives a timeline of segments. A picture that returns reuses the saved image.
 4. Captions are joined into sentences and each goes to the segment it overlaps most.
@@ -19,5 +19,5 @@ Pure logic: `src/utils/slide-capture.ts` (tests in `test/`). Video work: `src/ut
 ## Limits
 - DRM-protected videos are never bypassed; they are listed in `_skipped.md`.
 - Timings inside one caption are estimated from text length.
-- A whole course is slow (roughly half a minute or more per 5 minutes of video) and the zip is large.
+- A whole course is slow and the zip is large.
 - The Udemy tab must stay open. For personal study only.

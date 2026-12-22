@@ -10,6 +10,7 @@ A lightweight Manifest V3 browser extension built with [WXT](https://wxt.dev/) a
 - **Lecture Resource Downloading**: Automatically downloads attached lecture resources (PDFs, ZIPs, source code files, slides, and external links) and organizes them inside each chapter folder.
 - **Fast Concurrent Scraping**: Uses parallel worker pools and bulk preloaded metadata for rapid course extraction.
 - **Slide notes**: every video lecture becomes a note with each slide picture (up to 1920x1080), the time it was on screen and what was said then. Built for handing to an AI model that recreates the slides.
+- **Turbo**: reads 4 videos at once. Turn it off if your computer or connection struggles.
 - **Side panel**: stays open while you click elsewhere or switch tabs.
 - **Markdown Formatting**: Converts HTML articles, transcripts, and code blocks into clean, structured Markdown.
 - **One-click course export**: **Start Download** saves the whole course as one `.zip`, one folder per lecture, plus a merged text-only `_Full.md`.
@@ -23,7 +24,7 @@ A lightweight Manifest V3 browser extension built with [WXT](https://wxt.dev/) a
 ```text
 ├── dist/                                 # Compiled extension builds & release zip files
 │   ├── chrome-mv3/                       # Unpacked Chrome MV3 extension (load in chrome://extensions)
-│   └── udemy-transcript-scrapper-1.2.1-chrome.zip # Packaged release zip
+│   └── udemy-transcript-scrapper-1.3.0-chrome.zip # Packaged release zip
 ├── src/                                  # Extension source code
 │   ├── assets/                           # Extension icons and graphics
 │   ├── entrypoints/                      # Side panel UI, background worker, and content script
@@ -106,10 +107,10 @@ npm run build:firefox
 Package the extension into ready-to-publish `.zip` files for Web Store distribution or GitHub Releases:
 
 ```bash
-# Chrome zip (dist/udemy-transcript-scrapper-1.2.1-chrome.zip)
+# Chrome zip (dist/udemy-transcript-scrapper-1.3.0-chrome.zip)
 npm run zip
 
-# Firefox zip (dist/udemy-transcript-scrapper-1.2.1-firefox.zip)
+# Firefox zip (dist/udemy-transcript-scrapper-1.3.0-firefox.zip)
 npm run zip:firefox
 ```
 
@@ -125,7 +126,7 @@ You can install this extension directly into any Chromium-based browser (**Googl
 
 1. **Download the Release ZIP**:
    - Go to the [Releases](https://github.com/AkmKawser/Udemy-Transcript-Scrapper/releases) page.
-   - Download the latest `udemy-transcript-scrapper-1.2.1-chrome.zip`.
+   - Download the latest `udemy-transcript-scrapper-1.3.0-chrome.zip`.
 2. **Extract the ZIP file**:
    - Right-click the downloaded `.zip` file and select **Extract All...** (or unpack it using 7-Zip / WinRAR).
    - Extract it to a permanent folder on your computer (e.g. `Documents/Extensions/udemy-transcript-scrapper`).
@@ -181,7 +182,7 @@ If you have cloned this repository locally, you can build and load the unpacked 
 2. Click the **Udemy Transcript Scrapper** icon. A side panel opens.
 3. Click **Start Download**. Keep the Udemy tab open until the zip is saved; you can use other tabs meanwhile. **Pause** and **Resume** are available while it runs.
 
-Slides take a while (roughly half a minute or more per 5 minutes of video), so a long course can take a long time and produce a large zip.
+Slides are the slowest part, so a long course still takes a while and produces a large zip.
 
 ### What is inside the zip
 

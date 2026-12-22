@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0 - 2026-12-22
+- Faster slide capture: slide changes are found in a small version of the video, and only the slides are fetched at full quality.
+- Turbo switch: reads 4 videos at once (on by default).
+
 ## 1.2.1 - 2026-12-22
 - Attached files are now clickable links in the notes and in `_Full.md`.
 - Expected cases, such as a copy-protected video, no longer show under Errors on the extensions page.
