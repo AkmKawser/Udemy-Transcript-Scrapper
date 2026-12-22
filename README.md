@@ -10,6 +10,7 @@ A lightweight Manifest V3 browser extension built with [WXT](https://wxt.dev/) a
 - **Lecture Resource Downloading**: Automatically downloads attached lecture resources (PDFs, ZIPs, source code files, slides, and external links) and organizes them inside each chapter folder.
 - **Fast Concurrent Scraping**: Uses parallel worker pools and bulk preloaded metadata for rapid course extraction.
 - **Slide notes**: every video lecture becomes a note with each slide picture (up to 1920x1080), the time it was on screen and what was said then. Built for handing to an AI model that recreates the slides.
+- **Pause, Resume and Stop**: pause keeps your progress, stop discards it.
 - **Turbo**: reads 4 videos at once. Turn it off if your computer or connection struggles.
 - **Timer**: time passed and estimated time left while downloading, then the total.
 - **Side panel**: stays open while you click elsewhere or switch tabs.
@@ -17,6 +18,36 @@ A lightweight Manifest V3 browser extension built with [WXT](https://wxt.dev/) a
 - **One-click course export**: **Start Download** saves the whole course as one `.zip`, one folder per lecture, plus a merged text-only `_Full.md`.
 - **Zero Configuration**: No `.env` or API tokens required—runs directly in your browser.
 - **Cross-Browser Support**: Built for Chromium browsers (Chrome, Edge, Brave) and Firefox.
+
+---
+
+## 📸 Screenshots
+
+All screenshots use a made-up demo course.
+
+### The side panel
+
+| Ready | Downloading |
+|:---:|:---:|
+| <img src="docs/screenshots/panel-ready.png" width="360" alt="Side panel ready to start, with the Turbo switch and Start Download button"> | <img src="docs/screenshots/panel-running.png" width="360" alt="Side panel while downloading, with time passed, time left, Pause and Stop"> |
+| One click on **Start Download**. **Turbo** reads 4 videos at once. | Time passed, estimated time left, **Pause** and **Stop**. |
+
+| Paused | Finished |
+|:---:|:---:|
+| <img src="docs/screenshots/panel-paused.png" width="360" alt="Side panel paused, with Resume and Stop"> | <img src="docs/screenshots/panel-done.png" width="360" alt="Side panel after finishing, with the total time and Download Again"> |
+| **Resume** where you left off, or **Stop** to discard. | Total time taken, and a note about videos without slides. |
+
+### A video lecture's note
+
+Each slide with the time it was on screen and what was said, followed by the lecture's attached files as links. This is how the `.md` file looks in a Markdown viewer.
+
+<p align="center"><img src="docs/screenshots/lecture-note.png" width="640" alt="A lecture note with three slides, their times and transcript, and two attached files"></p>
+
+### Inside the zip
+
+One folder per chapter and lecture, with attached files beside the note.
+
+<p align="center"><img src="docs/screenshots/zip-layout.png" width="640" alt="Folder layout of the downloaded zip"></p>
 
 ---
 
