@@ -72,8 +72,29 @@ export default defineContentScript({
       return writing;
     };
 
+    /**
+     * After the extension is reloaded or updated, this copy of the script stays in
+     * the page but can no longer reach the extension. It stops instead of failing;
+     * finished lectures are already kept in the page's database.
+     */
+    const orphaned = () => {
+      if (browser.runtime?.id) return false;
+      isPaused = true;
+      queued = false;
+      halt();
+      return true;
+    };
+
     /** Saves the state with the clock, which only runs while downloading. */
     const save = async (next: ProcessingState) => {
+      if (orphaned()) return;
+      try {
+        await write(next);
+      } catch (err) {
+        if (!orphaned()) throw err; // reloaded in the middle of saving
+      }
+    };
+    const write = async (next: ProcessingState) => {
       const now = Date.now();
       if (next.status === 'running') {
         timing.runStartedAt ??= now;
@@ -134,7 +155,7 @@ export default defineContentScript({
       slideNotes.clear();
       readVideos.clear();
       timing = {};
-      if (!myCourseId) return;
+      if (!myCourseId || orphaned()) return;
       await save({
         ...emptyState(myCourseId),
         courseTitle: (await getState(myCourseId)).courseTitle,
@@ -482,8 +503,8 @@ export default defineContentScript({
         await deleteCourse(courseId); // the zip has it now
       } catch (e: any) {
         if (isStopped) return; // the finally below resets
+        if (!myCourseId || orphaned()) return;
         console.error(e);
-        if (!myCourseId) return;
         await save({
           ...(await getState(myCourseId)),
           status: 'error',
