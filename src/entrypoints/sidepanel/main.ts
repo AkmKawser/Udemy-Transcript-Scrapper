@@ -24,6 +24,8 @@ const els = {
   resume: getElement<HTMLButtonElement>('btn-resume'),
   pause: getElement<HTMLButtonElement>('btn-pause'),
   stop: getElement<HTMLButtonElement>('btn-stop'),
+  startAll: getElement<HTMLButtonElement>('btn-start-all'),
+  pauseAll: getElement<HTMLButtonElement>('btn-pause-all'),
   turbo: getElement<HTMLInputElement>('turbo'),
   saved: getElement<HTMLElement>('saved'),
   savedList: getElement<HTMLElement>('saved-list'),
@@ -37,29 +39,31 @@ els.turbo.addEventListener('change', () => localStorage.setItem('turbo', els.tur
 let shown: ProcessingState | null = null; // the state whose clock is on screen
 let shownId: number | null = null; // the course the top buttons act on
 
-function renderTime() {
-  if (!shown?.elapsedMs && !shown?.runStartedAt) {
+/** "Time passed … · about … left", for the course on top and the ones under it. */
+function timeText(state: ProcessingState | null) {
+  if (!state?.elapsedMs && !state?.runStartedAt) {
     // A running download without a clock comes from an older copy still loaded in the tab
-    els.time.textContent =
-      shown?.status === 'running'
-        ? 'No timer: after this download, reload the extension and refresh Udemy.'
-        : '';
-    return;
+    return state?.status === 'running'
+      ? 'No timer: after this download, reload the extension and refresh Udemy.'
+      : '';
   }
   const now = Date.now();
-  const passed = formatDuration(elapsed(shown, now));
-  if (shown.status === 'running') {
-    const left = !shown.expectedEnd
-      ? 'estimating time left…'
-      : shown.expectedEnd - now < 1000
-        ? 'almost done'
-        : `about ${formatDuration(shown.expectedEnd - now)} left`;
-    els.time.textContent = `Time passed ${passed} · ${left}`;
-  } else if (shown.status === 'completed') {
-    els.time.textContent = `Finished in ${passed}`;
-  } else {
-    els.time.textContent = `Time passed ${passed}`;
-  }
+  const passed = formatDuration(elapsed(state, now));
+  if (state.status === 'completed') return `Finished in ${passed}`;
+  if (state.status !== 'running') return `Time passed ${passed}`;
+  const left = !state.expectedEnd
+    ? 'estimating time left…'
+    : state.expectedEnd - now < 1000
+      ? 'almost done'
+      : `about ${formatDuration(state.expectedEnd - now)} left`;
+  return `Time passed ${passed} · ${left}`;
+}
+
+// The clocks of the courses listed under "Also downloading"
+let otherClocks: Array<() => void> = [];
+function renderTime() {
+  els.time.textContent = timeText(shown);
+  otherClocks.forEach((tick) => tick());
 }
 setInterval(renderTime, 1000);
 
@@ -90,6 +94,7 @@ async function refresh() {
     .filter((s) => isActive(s) && s !== main)
     .sort((a, b) => a.courseId! - b.courseId!);
   els.others.classList.toggle('hidden', !others.length);
+  otherClocks = [];
   els.othersList.replaceChildren(...others.map(activeRow));
   await renderSaved();
 }
@@ -152,10 +157,13 @@ function activeRow(state: ProcessingState) {
   stop.addEventListener('click', () => halt('STOP', id));
   const buttons = el('div', 'actions');
   buttons.append(toggle, stop);
+  const clock = el('div', 'time-text', timeText(state));
+  otherClocks.push(() => (clock.textContent = timeText(state)));
   row.append(
     el('div', 'name', state.courseTitle.replace(/^Course:\s*/, '')),
     el('strong', 'percent', `${percent}%`),
     bar,
+    clock,
     el('div', 'info', state.currentTask),
     buttons
   );
@@ -219,7 +227,7 @@ async function open(entry: CourseEntry, show = true) {
     if (await onCourse(tab.id!)) tabId = tab.id;
   }
   if (tabId === undefined) {
-    tabId = (await browser.tabs.create({ url: entry.url })).id!;
+    tabId = (await browser.tabs.create({ url: entry.url, active: show })).id!;
     // The page needs a moment before it can answer
     for (let i = 0; i < 60 && !(await onCourse(tabId)); i++) {
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -237,6 +245,39 @@ async function open(entry: CourseEntry, show = true) {
 /** Courses in other tabs carry on: each tab downloads its own. */
 async function startIn(tabId: number, action: 'START' | 'RESUME') {
   await browser.tabs.sendMessage(tabId, { action, turbo: els.turbo.checked });
+}
+
+/**
+ * Every course not finished yet: paused ones, unfinished saved ones, and ones
+ * open in a Udemy tab that were never started.
+ */
+async function startAll() {
+  els.startAll.disabled = true;
+  try {
+    const taken = new Set(
+      (await allStates()).filter((s) => s.status === 'running').map((s) => s.courseId!)
+    );
+    const history = await courseHistory.getValue();
+    for (const entry of Object.values(history)) {
+      if (entry.completed || taken.has(entry.courseId)) continue;
+      taken.add(entry.courseId);
+      // One course that will not open must not hold back the others
+      await open(entry, false).catch((err) => console.info('Could not start', entry.title, err));
+    }
+    for (const tab of await udemyTabs()) {
+      const id = (await ask(tab.id!, { action: 'GET_COURSE_INFO' }))?.courseId;
+      if (!id || taken.has(id) || history[id]?.completed) continue;
+      taken.add(id);
+      await startIn(tab.id!, 'START').catch((err) => console.info('Could not start a tab', err));
+    }
+  } finally {
+    els.startAll.disabled = false;
+  }
+}
+
+async function pauseAll() {
+  const running = (await allStates()).filter((s) => s.status === 'running');
+  await Promise.all(running.map((s) => halt('PAUSE', s.courseId)));
 }
 
 /**
@@ -269,6 +310,8 @@ els.start.addEventListener('click', () => send('START'));
 els.resume.addEventListener('click', () => resume(shownId));
 els.pause.addEventListener('click', () => halt('PAUSE', shownId));
 els.stop.addEventListener('click', () => halt('STOP', shownId));
+els.startAll.addEventListener('click', () => void startAll());
+els.pauseAll.addEventListener('click', () => void pauseAll());
 
 // 1. Initial Sync & Render
 await refresh();
