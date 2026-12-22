@@ -76,4 +76,6 @@ export type MessageAction = 'START' | 'PAUSE' | 'RESUME' | 'GET_COURSE_INFO' | '
 export interface MessagePayload {
   action: MessageAction;
   url?: string;
+  /** read several videos at once */
+  turbo?: boolean;
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseVtt, diffRatio, isBlank, SlideTimeline, toSentences, buildSlidesMarkdown, pickMp4, sampleTimes, bestVariant,
+  parseVtt, diffRatio, isBlank, SlideTimeline, toSentences, buildSlidesMarkdown, pickMp4, sampleTimes, bestVariant, smallVariant,
 } from '../src/utils/slide-capture.ts';
 
 // Real thumbnail size: white slide, dark title bar, plus dark blocks [x, y, w, h]
@@ -120,4 +120,12 @@ test('bestVariant picks the largest picture in an HLS master playlist', () => {
   assert.equal(bestVariant(master, 'https://cdn.test/a/master.m3u8'), 'https://cdn.test/hi/1080.m3u8?t=1');
   assert.equal(bestVariant(master.replace('1920x1080', '320x180'), 'https://cdn.test/a/master.m3u8'), 'https://cdn.test/a/720.m3u8');
   assert.equal(bestVariant('#EXTM3U\n#EXTINF:4,\nseg.ts', 'https://cdn.test/a.m3u8'), null);
+});
+
+test('smallVariant picks the smallest picture that is at least 360 high', () => {
+  const list = ['1920x1080', '426x240', '768x432', '640x360']
+    .map((size) => `#EXT-X-STREAM-INF:RESOLUTION=${size}\n${size}.m3u8`).join('\n');
+  assert.equal(smallVariant(list, 'https://cdn.test/a/m.m3u8'), 'https://cdn.test/a/640x360.m3u8');
+  assert.equal(smallVariant('#EXT-X-STREAM-INF:RESOLUTION=426x240\nlow.m3u8', 'https://cdn.test/a/m.m3u8'), 'https://cdn.test/a/low.m3u8');
+  assert.equal(smallVariant('#EXTM3U', 'https://cdn.test/a.m3u8'), null);
 });

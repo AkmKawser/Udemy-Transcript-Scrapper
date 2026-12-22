@@ -88,3 +88,12 @@ h2 { font-size: 14px; margin: 0 0 8px 0; white-space: nowrap; overflow: hidden; 
 .warning:focus-visible { outline-color: #ffb300; }
 
 .hidden { display: none; }
+
+.turbo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  cursor: pointer;
+}

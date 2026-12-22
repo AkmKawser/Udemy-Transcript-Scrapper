@@ -11,6 +11,8 @@ import { generateZip } from '@/utils/file-generator';
 import { captureLecture } from '@/utils/capture-controller';
 
 const CONCURRENCY = 5;
+// Each video being read takes memory and bandwidth
+const TURBO_VIDEOS = 4;
 
 export default defineContentScript({
   matches: [
@@ -23,6 +25,7 @@ export default defineContentScript({
     // Keep binary resource buffers in memory (avoids serializing large Uint8Arrays into chrome.storage.local)
     const lectureResourcesMap = new Map<number, DownloadedResource[]>();
     const slideNotes = new Map<number, Blob>();
+    let turbo = true;
     // Videos already read, so a resume does not read them again
     const readVideos = new Set<number>();
     let isPaused = false;
@@ -212,52 +215,66 @@ export default defineContentScript({
           return;
         }
 
-        // --- Slides: one video at a time, after the transcripts ---
+        // --- Slides: after the transcripts, several videos at once in turbo mode ---
         const videos = curriculum.filter(
           (i) => i.type === 'lecture' && i.asset?.asset_type?.toLowerCase() === 'video'
         );
-        const skippedSlides: string[] = [];
+        const skipped: string[] = []; // by position, so the list follows the course
         let videosDone = 0;
+        let nextVideo = 0;
 
-        for (const item of videos) {
-          if (isPaused) break;
-          // Kept from before a pause
-          if (!readVideos.has(item.id)) {
-            let lastPercent = -10;
-            const report = async (percent: number) => {
-              if (isPaused || percent - lastPercent < 10) return;
-              lastPercent = percent;
-              await downloadState.setValue({
-                ...state,
-                status: 'running',
-                curriculum,
-                totalLectures: videos.length,
-                completedLectures: videosDone,
-                currentTask: `Slides ${videosDone + 1}/${videos.length} (${percent}%): ${item.title}`,
-                logs,
-                lastUpdated: Date.now(),
-              });
-            };
-            try {
-              await report(0);
-              const result = await captureLecture(
-                courseId,
-                state.courseTitle.replace(/^Course:\s*/, ''),
-                item.id,
-                (percent) => void report(percent),
-                () => isPaused
-              );
-              if (isPaused) break;
-              readVideos.add(item.id);
-              if (result.note) slideNotes.set(item.id, result.note);
-              if (!result.count) skippedSlides.push(`${item.title}: the picture was blank.`);
-            } catch (err: any) {
-              console.info('[Udemy Transcript Scrapper] Slides skipped:', item.title, err);
-              skippedSlides.push(`${item.title}: ${err.message}`);
+        const report = async (note: string) => {
+          if (isPaused) return;
+          await downloadState.setValue({
+            ...state,
+            status: 'running',
+            curriculum,
+            totalLectures: videos.length,
+            completedLectures: videosDone,
+            currentTask: `Slides: ${videosDone}/${videos.length} videos done. ${note}`,
+            logs,
+            lastUpdated: Date.now(),
+          });
+        };
+
+        const slideWorker = async () => {
+          while (!isPaused) {
+            const pos = nextVideo++;
+            if (pos >= videos.length) break;
+            const item = videos[pos];
+            // Kept from before a pause
+            if (!readVideos.has(item.id)) {
+              let lastPercent = -20;
+              const progress = (percent: number) => {
+                if (percent - lastPercent < 20) return;
+                lastPercent = percent;
+                void report(`${item.title} (${percent}%)`);
+              };
+              try {
+                progress(0);
+                const result = await captureLecture(
+                  courseId,
+                  state.courseTitle.replace(/^Course:\s*/, ''),
+                  item.id,
+                  progress,
+                  () => isPaused
+                );
+                if (isPaused) break;
+                readVideos.add(item.id);
+                if (result.note) slideNotes.set(item.id, result.note);
+                if (!result.count) skipped[pos] = `${item.title}: the picture was blank.`;
+              } catch (err: any) {
+                console.info('[Udemy Transcript Scrapper] Slides skipped:', item.title, err);
+                skipped[pos] = `${item.title}: ${err.message}`;
+              }
             }
+            videosDone++;
+            await report(item.title);
           }
-          videosDone++;
-        }
+        };
+
+        await Promise.all(Array.from({ length: turbo ? TURBO_VIDEOS : 1 }, slideWorker));
+        const skippedSlides = skipped.filter(Boolean);
 
         if (isPaused) {
           await downloadState.setValue({
@@ -329,10 +346,12 @@ export default defineContentScript({
           }
           return false;
         } else if (message.action === 'START') {
+          turbo = message.turbo !== false;
           processDownload(false);
           sendResponse({ ok: true });
           return false;
         } else if (message.action === 'RESUME') {
+          turbo = message.turbo !== false;
           processDownload(true);
           sendResponse({ ok: true });
           return false;

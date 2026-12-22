@@ -149,19 +149,28 @@ export function pickMp4(streams: VideoStream[]): string | null {
   return best?.file ?? null;
 }
 
-/** URL of the largest picture listed in an HLS master playlist. */
-export function bestVariant(playlist: string, playlistUrl: string): string | null {
+/** The pictures listed in an HLS master playlist. */
+function variants(playlist: string, playlistUrl: string) {
   const lines = playlist.split(/\r?\n/);
-  let best: { pixels: number; url: string } | null = null;
+  const found: Array<{ width: number; height: number; url: string }> = [];
   for (let i = 0; i < lines.length - 1; i++) {
     const size = lines[i].match(/^#EXT-X-STREAM-INF:.*RESOLUTION=(\d+)x(\d+)/);
     if (!size) continue;
-    const pixels = Number(size[1]) * Number(size[2]);
-    if (!best || pixels > best.pixels) {
-      best = { pixels, url: new URL(lines[i + 1].trim(), playlistUrl).href };
-    }
+    const url = new URL(lines[i + 1].trim(), playlistUrl).href;
+    found.push({ width: Number(size[1]), height: Number(size[2]), url });
   }
-  return best?.url ?? null;
+  return found.sort((a, b) => a.width * a.height - b.width * b.height);
+}
+
+/** URL of the largest picture, used for the saved slides. */
+export function bestVariant(playlist: string, playlistUrl: string): string | null {
+  return variants(playlist, playlistUrl).pop()?.url ?? null;
+}
+
+/** URL of a small but readable picture, used to find when slides change. */
+export function smallVariant(playlist: string, playlistUrl: string): string | null {
+  const all = variants(playlist, playlistUrl);
+  return (all.find((v) => v.height >= 360) ?? all.pop())?.url ?? null;
 }
 
 const STEP_SECONDS = 0.5;

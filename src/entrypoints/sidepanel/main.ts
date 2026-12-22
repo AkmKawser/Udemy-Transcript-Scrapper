@@ -18,8 +18,12 @@ const els = {
   task: getElement<HTMLElement>('task'),
   start: getElement<HTMLButtonElement>('btn-start'),
   resume: getElement<HTMLButtonElement>('btn-resume'),
-  pause: getElement<HTMLButtonElement>('btn-pause')
+  pause: getElement<HTMLButtonElement>('btn-pause'),
+  turbo: getElement<HTMLInputElement>('turbo')
 };
+
+els.turbo.checked = localStorage.getItem('turbo') !== 'off';
+els.turbo.addEventListener('change', () => localStorage.setItem('turbo', els.turbo.checked ? 'on' : 'off'));
 
 let activeTabCourseTitle = '';
 let isDifferentCourse = false;
@@ -135,7 +139,7 @@ async function send(action: 'START' | 'RESUME' | 'PAUSE') {
   
   if (tab?.id) {
     try {
-      await browser.tabs.sendMessage(tab.id, { action });
+      await browser.tabs.sendMessage(tab.id, { action, turbo: els.turbo.checked });
       isDifferentCourse = false;
     } catch (e) {
       els.task.textContent = 'Error: Refresh the Udemy page first.';

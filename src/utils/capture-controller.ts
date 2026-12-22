@@ -1,10 +1,11 @@
 /**
  * Reads a lecture video in a hidden player and keeps one image per slide,
  * with the matching transcript. Nothing plays on screen.
+ * A small version of the video is searched for slide changes; only the slides
+ * themselves are then fetched from the sharpest one.
  */
 import {
   SlideTimeline,
-  isBlank,
   buildSlidesMarkdown,
   sampleTimes,
   THUMB_W,
@@ -53,6 +54,25 @@ function draw(video: HTMLVideoElement, width: number, height: number) {
   return { canvas, ctx };
 }
 
+async function seek(video: HTMLVideoElement, time: number) {
+  if (Math.abs(video.currentTime - time) > 0.01) {
+    await waitFor(video, 'seeked', () => (video.currentTime = time));
+  }
+}
+
+function hiddenPlayer() {
+  const video = document.createElement('video');
+  video.crossOrigin = 'anonymous'; // needed to read frames back
+  video.muted = true;
+  video.preload = 'auto';
+  return video;
+}
+
+function unload(video: HTMLVideoElement) {
+  video.removeAttribute('src');
+  video.load(); // stop buffering
+}
+
 /** Small grayscale copy of the current frame, used for comparisons. */
 function thumbnail(video: HTMLVideoElement): Uint8Array {
   const { data } = draw(video, THUMB_W, THUMB_H).ctx.getImageData(0, 0, THUMB_W, THUMB_H);
@@ -83,34 +103,40 @@ async function readLecture(
   onProgress: (percent: number, count: number) => void,
   isCancelled: () => boolean
 ): Promise<LectureSlides> {
-  const video = document.createElement('video');
+  const scan = hiddenPlayer();
+  const sharp = hiddenPlayer();
   try {
-    const { title, videoUrls, cues } = await getLectureMedia(courseId, lectureId);
-    video.crossOrigin = 'anonymous'; // needed to read frames back
-    video.muted = true;
-    video.preload = 'auto';
-    await load(video, videoUrls);
+    const { title, videoUrls, scanUrls, cues } = await getLectureMedia(courseId, lectureId);
+    const cancelled = { title, count: 0, note: null };
 
+    // 1. Find when each new picture appears
+    await load(scan, scanUrls);
+    const duration = scan.duration;
     const timeline = new SlideTimeline();
-    const images: string[] = [];
-    const times = sampleTimes(video.duration);
-
+    const shots: number[] = [];
+    const times = sampleTimes(duration);
     for (let i = 0; i < times.length; i++) {
-      if (isCancelled()) return { title, count: 0, note: null };
-      if (Math.abs(video.currentTime - times[i]) > 0.01) {
-        await waitFor(video, 'seeked', () => (video.currentTime = times[i]));
-      }
-      const frame = thumbnail(video);
-      if (timeline.push(frame, times[i])) {
-        images.push(await jpeg(video));
-      }
-      onProgress(Math.round(((i + 1) / times.length) * 100), images.length);
+      if (isCancelled()) return cancelled;
+      await seek(scan, times[i]);
+      if (timeline.push(thumbnail(scan), times[i])) shots.push(times[i]);
+      onProgress(Math.round(((i + 1) / times.length) * 80), shots.length);
+    }
+    unload(scan);
+
+    // 2. Take just those pictures at full quality
+    const images: string[] = [];
+    if (shots.length) await load(sharp, videoUrls);
+    for (const time of shots) {
+      if (isCancelled()) return cancelled;
+      await seek(sharp, time);
+      images.push(await jpeg(sharp));
+      onProgress(80 + Math.round((images.length / shots.length) * 20), images.length);
     }
 
     const { segments } = timeline;
     const slides = segments.map((segment, i) => ({
       start: i === 0 ? 0 : segment.start,
-      end: segments[i + 1]?.start ?? video.duration,
+      end: segments[i + 1]?.start ?? duration,
       image: segment.image,
     }));
     const note = slides.length
@@ -118,8 +144,8 @@ async function readLecture(
       : null;
     return { title, count: images.length, note };
   } finally {
-    video.removeAttribute('src');
-    video.load(); // stop buffering
+    unload(scan);
+    unload(sharp);
   }
 }
 
