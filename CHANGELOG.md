@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0 - 2026-12-23
+- **Courses download in background tabs.** Chrome would not load videos in a tab you were not looking at, so with two courses only the front one got its pictures.
+- **Start all** (neon green) and **Pause all** (neon orange) moved to the top of the panel.
+- The status line shows the **step** each video is on (lecture info, downloading, opening, pictures).
+- A request that sends nothing for **30 seconds** is given up and tried again, instead of waiting.
+
 ## 1.11.1 - 2026-12-23
 - Videos that fail to load are **tried again**, one at a time, and get longer to load.
 - If some still have no pictures, the saved progress is **kept**: **Continue Download** reads only those and makes a new zip. Before, the progress was deleted.
