@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.0 - 2026-12-22
+- The side panel shows the time passed, the estimated time left and the total time taken.
+
 ## 1.3.0 - 2026-12-22
 - Faster slide capture: slide changes are found in a small version of the video, and only the slides are fetched at full quality.
 - Turbo switch: reads 4 videos at once (on by default).
