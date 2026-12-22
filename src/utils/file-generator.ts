@@ -1,3 +1,4 @@
+import { fileLink } from './file-link';
 import { AsyncZippable } from 'fflate';
 import { buildZipBlob, saveBlob, ZipEntry } from './zip-stream';
 import { UdemyCurriculumItem, DownloadedResource } from './types';
@@ -60,10 +61,13 @@ export const generateZip = async (
 
       let lectureMarkdown = item.markdownContent;
       let attachedResources = '';
+      // _Full.md sits at the root, so its links need the folder
+      let fullResources = '';
       const resources = resourcesByLecture?.get(item.id) || [];
 
       if (resources.length > 0) {
         const resourceLines: string[] = [];
+        const fullLines: string[] = [];
 
         for (const res of resources) {
           if (res.data && res.filename) {
@@ -78,20 +82,28 @@ export const generateZip = async (
 
             const titleNote =
               res.title && res.title.trim() !== res.filename.trim() ? ` (${res.title.trim()})` : '';
-            resourceLines.push(`- **File:** \`${finalResFileName}\`${titleNote}`);
+            resourceLines.push(`- **File:** ${fileLink(finalResFileName)}${titleNote}`);
+            fullLines.push(
+              `- **File:** ${fileLink(finalResFileName, `${lectureDir}/${finalResFileName}`)}${titleNote}`
+            );
           } else if (res.externalUrl) {
             const linkLabel = (res.title || res.externalUrl).trim();
-            resourceLines.push(`- **External Link:** [${linkLabel}](${res.externalUrl})`);
+            const link = `- **External Link:** [${linkLabel}](${res.externalUrl})`;
+            resourceLines.push(link);
+            fullLines.push(link);
           }
         }
 
         if (resourceLines.length > 0) {
-          attachedResources = `\n\n---\n\n#### Attached Resources\n\n${resourceLines.join('\n')}`;
-          lectureMarkdown += attachedResources;
+          const section = (lines: string[]) => `\n\n---\n\n#### Attached Resources\n\n${lines.join('\n')}`;
+          attachedResources = section(resourceLines);
+          fullResources = section(fullLines);
         }
       }
 
       // With slides, the lecture note is each picture followed by what was said
+      const transcript = lectureMarkdown;
+      lectureMarkdown += attachedResources;
       const notePath = `${lectureDir}/${lectureName}.md`;
       const slideNote = slideNotes?.get(item.id);
       if (slideNote) {
@@ -101,7 +113,7 @@ export const generateZip = async (
       }
 
       // Append to merged file
-      mergedContent += `### ${lectureCount}. ${item.title}\n\n${lectureMarkdown}\n\n---\n\n`;
+      mergedContent += `### ${lectureCount}. ${item.title}\n\n${transcript}${fullResources}\n\n---\n\n`;
     }
   }
 
