@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.0 - 2026-12-22
+- A Stop button cancels the download. Nothing is saved; Pause still keeps progress.
+
 ## 1.4.0 - 2026-12-22
 - The side panel shows the time passed, the estimated time left and the total time taken.
 
