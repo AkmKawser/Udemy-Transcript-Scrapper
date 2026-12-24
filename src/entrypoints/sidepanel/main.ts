@@ -134,8 +134,8 @@ async function hideStartIfListed(courseId: number | null) {
   // The top may show another course by now
   if (courseId !== shownId || !entry || !isListed(entry)) return;
   els.start.classList.add('hidden');
-  // A finished run with pictures missing keeps its own message
-  if (!entry.completed && !shown?.incomplete) {
+  // An error, or pictures missing after a finished run, keeps its own message
+  if (!entry.completed && !shown?.incomplete && shown?.status !== 'error') {
     els.task.textContent = `${entry.done} of ${entry.total} lectures saved. Press Continue under Saved courses.`;
   }
 }

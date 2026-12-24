@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- **A second or third course no longer stops with "quota exceeded".** The extension may now use more than Chrome's 10 MB for its course lists.
+- A failed course shows its error message again.
+
 ## 1.13.1 - 2026-12-24
 - **No more courses stuck at 99%.** Some 1080p videos never answered a jump to their very last split second, so their slides always failed. Pictures are now taken just before the end, with earlier frames as a fallback.
 
