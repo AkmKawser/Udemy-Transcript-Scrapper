@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.13.2 - 2026-12-25
 - **A second or third course no longer stops with "quota exceeded".** The extension may now use more than Chrome's 10 MB for its course lists.
 - A failed course shows its error message again.
 

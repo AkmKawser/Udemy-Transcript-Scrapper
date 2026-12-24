@@ -8,7 +8,7 @@ export default defineConfig({
   manifest: {
     name: 'Udemy Transcript Scrapper',
     description: 'Download and scrape course transcripts, lecture resources, and non-video article contents as Markdown / Zip.',
-    version: '1.13.1',
+    version: '1.13.2',
     // unlimitedStorage: several big course lists do not fit Chrome's 10 MB
     permissions: ['storage', 'unlimitedStorage', 'activeTab', 'downloads'],
     host_permissions: [

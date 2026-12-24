@@ -2,7 +2,7 @@
   "name": "udemy-transcript-scrapper",
   "description": "Download course transcripts as Markdown / Zip.",
   "private": true,
-  "version": "1.13.1",
+  "version": "1.13.2",
   "type": "module",
   "scripts": {
     "dev": "wxt",
