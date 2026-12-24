@@ -13,6 +13,7 @@ import {
 } from './helpers';
 import { parseVtt, pickMp4, bestVariant, smallVariant, pickSmallMp4, Cue } from './slide-capture';
 import { htmlToMarkdown } from './html-to-markdown';
+import { fetchPaged } from './paged';
 
 /**
  * Extracts the Udemy course ID from the current page's DOM.
@@ -195,13 +196,9 @@ async function fetchCaptionsAsMarkdown(
 export const fetchCurriculum = async (courseId: number): Promise<UdemyCurriculumItem[]> => {
   // Include captions, body, data, and supplementary_assets right in the bulk curriculum query
   // so individual lecture API calls can be skipped whenever the data is already present.
-  const url = `https://www.udemy.com/api-2.0/courses/${courseId}/subscriber-curriculum-items/?curriculum_types=chapter%2Clecture%2Cquiz&page_size=1000&fields%5Blecture%5D=title%2Casset%2Cdescription%2Csupplementary_assets&fields%5Bchapter%5D=title&fields%5Basset%5D=title%2Cfilename%2Casset_type%2Ccaptions%2Cbody%2Cdata%2Cdownload_urls%2Cexternal_url%2Cslide_urls`;
+  const url = `https://www.udemy.com/api-2.0/courses/${courseId}/subscriber-curriculum-items/?curriculum_types=chapter%2Clecture%2Cquiz&page_size=100&fields%5Blecture%5D=title%2Casset%2Cdescription%2Csupplementary_assets&fields%5Bchapter%5D=title&fields%5Basset%5D=title%2Cfilename%2Casset_type%2Ccaptions%2Cbody%2Cdata%2Cdownload_urls%2Cexternal_url%2Cslide_urls`;
 
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Curriculum API Error: ${response.status}`);
-  const data = await response.json();
-
-  const rawResults = data.results || [];
+  const rawResults = await fetchPaged<any>(url);
   return rawResults.map((item: any) => ({
     _class: item._class,
     id: item.id,
