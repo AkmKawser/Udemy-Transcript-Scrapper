@@ -27,6 +27,7 @@ const els = {
   stop: getElement<HTMLButtonElement>('btn-stop'),
   startAll: getElement<HTMLButtonElement>('btn-start-all'),
   pauseAll: getElement<HTMLButtonElement>('btn-pause-all'),
+  restore: getElement<HTMLButtonElement>('btn-restore'),
   turbo: getElement<HTMLInputElement>('turbo'),
   saved: getElement<HTMLElement>('saved'),
   savedList: getElement<HTMLElement>('saved-list'),
@@ -318,6 +319,12 @@ els.start.addEventListener('click', () => send('START'));
 els.resume.addEventListener('click', () => resume(shownId));
 els.pause.addEventListener('click', () => halt('PAUSE', shownId));
 els.stop.addEventListener('click', () => halt('STOP', shownId));
+els.restore.addEventListener('click', async () => {
+  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !(await ask(tab.id, { action: 'SHOW_RESTORE' }))) {
+    els.task.textContent = 'Open any lecture of a Udemy course, then press Restore from backup.';
+  }
+});
 els.startAll.addEventListener('click', () => void startAll());
 els.pauseAll.addEventListener('click', () => void pauseAll());
 
@@ -346,7 +353,7 @@ function render(state: ProcessingState) {
 
   // Text
   if (state.courseTitle) els.title.textContent = state.courseTitle;
-  els.task.textContent = state.currentTask;
+  els.task.textContent = state.warning ? `${state.currentTask} ${state.warning}` : state.currentTask;
   els.badge.textContent = state.status.toUpperCase();
   els.badge.classList.toggle('paused', state.status === 'paused');
   

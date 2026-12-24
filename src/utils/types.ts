@@ -67,6 +67,8 @@ export interface ProcessingState {
   completedLectures: number;
   percent?: number;
   currentTask: string;
+  /** shown after the task, e.g. when backups cannot be saved */
+  warning?: string;
   logs: string[];
   curriculum: UdemyCurriculumItem[];
   lastUpdated: number;
@@ -78,7 +80,7 @@ export interface ProcessingState {
   expectedEnd?: number;
 }
 
-export type MessageAction = 'START' | 'PAUSE' | 'RESUME' | 'STOP' | 'GET_COURSE_INFO' | 'CLEANUP' | 'UNLOCK' | 'IS_RUNNING' | 'HAS_PAUSED' | 'FETCH_BINARY';
+export type MessageAction = 'START' | 'PAUSE' | 'RESUME' | 'STOP' | 'GET_COURSE_INFO' | 'CLEANUP' | 'UNLOCK' | 'IS_RUNNING' | 'HAS_PAUSED' | 'FETCH_BINARY' | 'SHOW_RESTORE';
 
 export interface MessagePayload {
   action: MessageAction;

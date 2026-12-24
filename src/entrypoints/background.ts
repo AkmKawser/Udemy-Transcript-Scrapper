@@ -23,23 +23,28 @@ export default defineBackground(() => {
 
   // A page cannot choose a folder for its download, so zips are moved there as they start.
   // Chrome allows one listener, so it serves every course that is finishing.
-  const zips = new Set<string>();
+  const zips = new Map<string, { folder: string; overwrite: boolean }>();
   const started = new Map<string, number>(); // zip name to download id
   const listener = (item: any, suggest: (s?: object) => void) => {
-    if (!item.url.startsWith('blob:https://www.udemy.com/') || !zips.delete(item.filename)) {
+    const wanted = item.url.startsWith('blob:https://www.udemy.com/') && zips.get(item.filename);
+    if (!wanted) {
       suggest();
       return;
     }
+    zips.delete(item.filename);
     started.set(item.filename, item.id);
     // Answer first: Chrome ignores a suggestion from a listener already removed
-    suggest({ filename: `${ROOT_FOLDER}/${item.filename}`, conflictAction: 'uniquify' });
+    suggest({
+      filename: `${wanted.folder}/${item.filename}`,
+      conflictAction: wanted.overwrite ? 'overwrite' : 'uniquify',
+    });
     if (!zips.size) (globalThis as any).chrome.downloads.onDeterminingFilename.removeListener(listener);
   };
-  const nameZip = (name: string) => {
+  const nameZip = (name: string, folder = ROOT_FOLDER, overwrite = false) => {
     started.delete(name);
     const event = (globalThis as any).chrome?.downloads?.onDeterminingFilename;
     if (!event) return false; // Firefox: it stays in Downloads
-    zips.add(name);
+    zips.set(name, { folder, overwrite });
     if (!event.hasListener(listener)) event.addListener(listener);
     setTimeout(() => {
       zips.delete(name);
@@ -50,16 +55,32 @@ export default defineBackground(() => {
 
   browser.runtime.onMessage.addListener((message: any, _sender, sendResponse) => {
     if (message?.action === 'NAME_ZIP' && typeof message.name === 'string') {
-      sendResponse({ ok: nameZip(message.name) });
+      sendResponse({ ok: nameZip(message.name, message.folder, message.overwrite) });
       return false;
     }
     if (message?.action === 'ZIP_STATE' && typeof message.name === 'string') {
-      const id = started.get(message.name);
-      if (id === undefined) {
-        sendResponse({ state: (globalThis as any).chrome?.downloads?.onDeterminingFilename ? 'waiting' : 'unknown' });
-        return false;
-      }
-      void browser.downloads.search({ id }).then(([item]) => sendResponse({ state: item?.state ?? 'interrupted' }));
+      // Waits here: timers in a background tab can be slowed to one a minute
+      (async () => {
+        let state = 'waiting';
+        for (const until = Date.now() + 20_000; Date.now() < until; ) {
+          if (!(globalThis as any).chrome?.downloads?.onDeterminingFilename) {
+            state = 'unknown';
+            break;
+          }
+          const id = started.get(message.name);
+          if (id !== undefined) {
+            const [item] = await browser.downloads.search({ id });
+            state = item?.state ?? 'interrupted';
+            if (state !== 'in_progress') {
+              // Hundreds of backup files would bury the download list; the file stays
+              if (state === 'complete' && message.forget) await browser.downloads.erase({ id });
+              break;
+            }
+          }
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+        sendResponse({ state });
+      })();
       return true;
     }
     if (message?.action === 'FETCH_BINARY' && typeof message.url === 'string') {
