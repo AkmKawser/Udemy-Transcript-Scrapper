@@ -22,3 +22,16 @@ export function overallProgress(curriculum: Item[], finished: Set<number>, share
   const percent = total ? Math.min(100, Math.floor(((done + partial) / total) * 100)) : 0;
   return { done, total, percent };
 }
+
+/** What the panel shows while the course list loads: what was kept from earlier runs. */
+export function savedProgress(entry?: { done: number; total: number; completed: boolean }) {
+  if (!entry?.total || entry.completed) return {};
+  return {
+    totalLectures: entry.total,
+    completedLectures: entry.done,
+    percent: Math.floor((entry.done / entry.total) * 100),
+  };
+}
+
+/** A listed course has its button under "Saved courses", so no second one on top. */
+export const isListed = (entry?: { total: number }) => !!entry && entry.total > 0;

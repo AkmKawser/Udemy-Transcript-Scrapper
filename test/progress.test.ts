@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countProgress, overallProgress } from '../src/utils/progress.ts';
+import { countProgress, overallProgress, savedProgress, isListed } from '../src/utils/progress.ts';
 
 const lecture = (id: number, asset_type: string, isCompleted: boolean) =>
   ({ id, type: 'lecture' as const, isCompleted, asset: { asset_type } });
@@ -22,4 +22,19 @@ test('overallProgress measures all lectures, with videos partly read', () => {
   const shares = new Map([[1, 1], [2, 0.5]]);
   assert.deepEqual(overallProgress(items, new Set([1]), shares), { done: 2, total: 4, percent: 62 });
   assert.deepEqual(overallProgress([], new Set(), new Map()), { done: 0, total: 0, percent: 0 });
+});
+
+test('savedProgress shows what is kept while the course list loads', () => {
+  assert.deepEqual(savedProgress({ done: 545, total: 712, completed: false }),
+    { totalLectures: 712, completedLectures: 545, percent: 76 });
+  // nothing kept, or a finished course downloaded again, starts at zero
+  assert.deepEqual(savedProgress(undefined), {});
+  assert.deepEqual(savedProgress({ done: 712, total: 712, completed: true }), {});
+});
+
+test('a course listed under Saved courses gets its only button there', () => {
+  assert.equal(isListed({ total: 580 }), true);
+  // never started, or stopped before the course list was read
+  assert.equal(isListed(undefined), false);
+  assert.equal(isListed({ total: 0 }), false);
 });

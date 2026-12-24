@@ -13,9 +13,9 @@ import { buildZipBlob, saveBlob } from '@/utils/zip-stream';
 import { unlockMedia } from '@/utils/media-unlock';
 import { captureLecture } from '@/utils/capture-controller';
 import { elapsed, timeLeft, Timing } from '@/utils/timing';
-import { countProgress, overallProgress, isVideo } from '@/utils/progress';
-import { courseHistory } from '@/utils/history';
-import { loadCourse, saveLecture, deleteCourse, deleteCoursesExcept } from '@/utils/progress-db';
+import { countProgress, overallProgress, savedProgress, isVideo } from '@/utils/progress';
+import { courseHistory, removedCourses } from '@/utils/history';
+import { loadCourse, saveLecture, deleteCourse } from '@/utils/progress-db';
 
 const CONCURRENCY = 5;
 // Each video being read takes memory and bandwidth
@@ -106,6 +106,9 @@ export default defineContentScript({
       await remember(next, elapsed(timing, now));
       // Every save shows the same measure, whichever phase made it
       let shown = {};
+      if (!next.curriculum.length && next.courseId && (next.status === 'running' || next.status === 'paused')) {
+        shown = savedProgress((await courseHistory.getValue())[next.courseId]);
+      }
       if (next.curriculum.length) {
         const all = overallProgress(
           next.curriculum,
@@ -181,6 +184,8 @@ export default defineContentScript({
 
       try {
         const currentCourseId = getCourseId();
+        // Ask Chrome not to clear the saved lectures when space runs low
+        void navigator.storage.persist?.().catch(() => false);
         myCourseId = currentCourseId;
         let state = emptyState(currentCourseId);
 
@@ -495,15 +500,23 @@ export default defineContentScript({
           skippedSlides
         );
         const zip = await buildZipBlob(
-          files.map((file) => ({
-            path: safePath(file.path),
-            data: file.data,
-            // Images, PDFs and archives are packed already
-            store: !/\.(md|txt)$/i.test(file.path),
-          }))
+          files.map((file) => ({ path: safePath(file.path), data: file.data }))
         );
         const moved = await browser.runtime.sendMessage({ action: 'NAME_ZIP', name: zipName });
-        saveBlob(zip, zipName);
+        const release = saveBlob(zip, zipName);
+        // A course is only "downloaded" once Chrome has the whole zip on disk
+        for (let waited = 0; ; waited += 2) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          const { state: download } = await browser.runtime.sendMessage({ action: 'ZIP_STATE', name: zipName });
+          if (download === 'complete') {
+            release();
+            break;
+          }
+          if (download === 'unknown') break; // Firefox cannot tell
+          if (download === 'interrupted' || (download === 'waiting' && waited >= 30 * 60)) {
+            throw new Error('Saving the zip failed. Your progress is kept; press Continue.');
+          }
+        }
         const savedAt = moved?.ok ? `Downloads/${ROOT_FOLDER}/${zipName}` : `Downloads/${zipName}`;
 
         // Mark as completed
@@ -514,15 +527,15 @@ export default defineContentScript({
           curriculum,
           completedLectures,
           currentTask: missing.size
-            ? `Saved as ${savedAt}, but ${missing.size} video(s) have no pictures. Press Continue Download to try only those; a new zip is made.`
+            ? `Saved as ${savedAt}, but ${missing.size} video(s) have no pictures. Press Continue to try only those; a new zip is made.`
             : skippedSlides.length
               ? `Saved as ${savedAt}. ${skippedSlides.length} video(s) without slides, see _skipped.md`
               : `Saved as ${savedAt}, slides included.`,
           logs,
           lastUpdated: Date.now(),
         });
-        // The zip has it all now; otherwise what was read is kept for the next try
-        if (!missing.size) await deleteCourse(courseId);
+        // Saved lectures are kept until the course is removed in the panel, so a
+        // lost or damaged zip can be made again without downloading
       } catch (e: any) {
         if (isStopped) return; // the finally below resets
         if (!myCourseId || orphaned()) return;
@@ -559,11 +572,14 @@ export default defineContentScript({
         })
         .catch((err) => console.error(err));
     };
-    // Courses removed from the list while no Udemy tab could delete their data
-    const cleanup = () =>
-      courseHistory
-        .getValue()
-        .then((all) => deleteCoursesExcept(new Set(Object.values(all).map((c) => c.courseId))));
+    // Only courses the user removed are deleted. An empty list (say, after a
+    // reinstall) must never wipe what was saved.
+    const cleanup = async () => {
+      const listed = await courseHistory.getValue();
+      const removed = await removedCourses.getValue();
+      for (const id of removed) if (!listed[id]) await deleteCourse(id);
+      if (removed.length) await removedCourses.setValue([]);
+    };
     void cleanup();
 
     // Ready this tab while it is on screen, for when it is in the background

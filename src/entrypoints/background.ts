@@ -24,16 +24,19 @@ export default defineBackground(() => {
   // A page cannot choose a folder for its download, so zips are moved there as they start.
   // Chrome allows one listener, so it serves every course that is finishing.
   const zips = new Set<string>();
+  const started = new Map<string, number>(); // zip name to download id
   const listener = (item: any, suggest: (s?: object) => void) => {
     if (!item.url.startsWith('blob:https://www.udemy.com/') || !zips.delete(item.filename)) {
       suggest();
       return;
     }
+    started.set(item.filename, item.id);
     // Answer first: Chrome ignores a suggestion from a listener already removed
     suggest({ filename: `${ROOT_FOLDER}/${item.filename}`, conflictAction: 'uniquify' });
     if (!zips.size) (globalThis as any).chrome.downloads.onDeterminingFilename.removeListener(listener);
   };
   const nameZip = (name: string) => {
+    started.delete(name);
     const event = (globalThis as any).chrome?.downloads?.onDeterminingFilename;
     if (!event) return false; // Firefox: it stays in Downloads
     zips.add(name);
@@ -41,7 +44,7 @@ export default defineBackground(() => {
     setTimeout(() => {
       zips.delete(name);
       if (!zips.size) event.removeListener(listener);
-    }, 60_000);
+    }, 30 * 60_000); // Chrome may first ask to allow several downloads
     return true;
   };
 
@@ -49,6 +52,15 @@ export default defineBackground(() => {
     if (message?.action === 'NAME_ZIP' && typeof message.name === 'string') {
       sendResponse({ ok: nameZip(message.name) });
       return false;
+    }
+    if (message?.action === 'ZIP_STATE' && typeof message.name === 'string') {
+      const id = started.get(message.name);
+      if (id === undefined) {
+        sendResponse({ state: (globalThis as any).chrome?.downloads?.onDeterminingFilename ? 'waiting' : 'unknown' });
+        return false;
+      }
+      void browser.downloads.search({ id }).then(([item]) => sendResponse({ state: item?.state ?? 'interrupted' }));
+      return true;
     }
     if (message?.action === 'FETCH_BINARY' && typeof message.url === 'string') {
       (async () => {

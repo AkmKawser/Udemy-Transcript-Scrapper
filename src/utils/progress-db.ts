@@ -59,11 +59,3 @@ export async function saveLecture(courseId: number, lectureId: number, part: Par
 export async function deleteCourse(courseId: number) {
   await run('readwrite', (store) => store.delete(ofCourse(courseId)), undefined);
 }
-
-/** Frees the space of courses no longer in the list. */
-export async function deleteCoursesExcept(keep: Set<number>) {
-  const keys = await run<[number, number][]>('readonly', (store) => store.getAllKeys(), []);
-  for (const id of new Set(keys.map(([courseId]) => courseId))) {
-    if (!keep.has(id)) await deleteCourse(id);
-  }
-}

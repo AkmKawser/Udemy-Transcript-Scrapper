@@ -2,7 +2,8 @@ import { browser } from 'wxt/browser';
 import { allStates, getState, setState, emptyState, watchStates } from '@/utils/storage';
 import { ProcessingState } from '@/utils/types';
 import { elapsed, formatDuration } from '@/utils/timing';
-import { courseHistory, CourseEntry } from '@/utils/history';
+import { courseHistory, removedCourses, CourseEntry } from '@/utils/history';
+import { isListed } from '@/utils/progress';
 
 // Helper for safe element retrieval
 function getElement<T extends HTMLElement>(id: string): T {
@@ -87,7 +88,7 @@ async function refresh() {
     ? states.find((s) => s.courseId === info.courseId)
     : (states.find(isActive) ?? states[0]);
   if (main) render(main);
-  else if (info?.courseId) renderNewCourse(info.courseTitle);
+  else if (info?.courseId) renderNewCourse(info.courseId, info.courseTitle);
   else render({ ...emptyState(), currentTask: 'Waiting to start...' });
 
   const others = states
@@ -99,9 +100,9 @@ async function refresh() {
   await renderSaved();
 }
 
-function renderNewCourse(title: string) {
+function renderNewCourse(courseId: number, title: string) {
   shown = null;
-  shownId = null;
+  shownId = courseId;
   renderTime();
   els.title.textContent = title || 'Current Course';
   els.badge.textContent = 'READY';
@@ -110,29 +111,28 @@ function renderNewCourse(title: string) {
   els.percent.textContent = '0%';
   els.count.textContent = '';
   els.task.textContent = 'Ready to download this course.';
-  void labelStart();
-
   els.start.textContent = 'Start Download';
   els.start.classList.remove('hidden');
   els.resume.classList.add('hidden');
   els.pause.classList.add('hidden');
   els.stop.classList.add('hidden');
+  void hideStartIfListed(courseId);
 }
 
 const udemyTabs = () => browser.tabs.query({ url: '*://www.udemy.com/course/*' });
 const ask = (tabId: number, message: object) =>
   browser.tabs.sendMessage(tabId, message).catch(() => undefined);
 
-/** "Start Download" becomes "Continue Download" for a course partly saved. */
-async function labelStart() {
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || els.start.classList.contains('hidden')) return;
-  const info = await ask(tab.id, { action: 'GET_COURSE_INFO' });
-  const entry = info?.courseId ? (await courseHistory.getValue())[info.courseId] : undefined;
-  if (!entry || entry.completed || !entry.done) return;
-  els.start.textContent = 'Continue Download';
+/** A course already in "Saved courses" is continued from there: no Start button on top. */
+async function hideStartIfListed(courseId: number | null) {
+  const entry = courseId ? (await courseHistory.getValue())[courseId] : undefined;
+  // The top may show another course by now
+  if (courseId !== shownId || !entry || !isListed(entry)) return;
+  els.start.classList.add('hidden');
   // A finished run with pictures missing keeps its own message
-  if (!shown?.incomplete) els.task.textContent = `${entry.done} of ${entry.total} lectures already saved.`;
+  if (!entry.completed && !shown?.incomplete) {
+    els.task.textContent = `${entry.done} of ${entry.total} lectures saved. Press Continue under Saved courses.`;
+  }
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '') {
@@ -203,6 +203,7 @@ function savedRow(entry: CourseEntry) {
     }
     const all = await courseHistory.getValue();
     delete all[entry.courseId];
+    await removedCourses.setValue([...(await removedCourses.getValue()), entry.courseId]);
     await courseHistory.setValue(all);
     for (const tab of await udemyTabs()) await ask(tab.id!, { action: 'CLEANUP' });
   });
@@ -237,7 +238,7 @@ async function open(entry: CourseEntry, show = true) {
     await browser.tabs.update(tabId, { active: true });
   }
   if (!(await onCourse(tabId))) {
-    els.task.textContent = 'Could not open the course. Open it, then press Continue Download.';
+    els.task.textContent = 'Could not open the course. Open it, then press Continue under Saved courses.';
     return;
   }
   await startIn(tabId, 'START');
@@ -373,7 +374,7 @@ function render(state: ProcessingState) {
     // idle, completed, error
     els.start.textContent = state.status === 'completed' ? 'Download Again' : 'Start Download';
     els.start.classList.remove('hidden');
-    void labelStart();
+    void hideStartIfListed(state.courseId);
   }
 }
 

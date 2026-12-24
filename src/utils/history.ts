@@ -15,3 +15,6 @@ export interface CourseEntry {
 export const courseHistory = storage.defineItem<Record<string, CourseEntry>>('local:course_history', {
   fallback: {},
 });
+
+/** Courses removed in the panel whose saved lectures are still to be deleted. */
+export const removedCourses = storage.defineItem<number[]>('local:removed_courses', { fallback: [] });
