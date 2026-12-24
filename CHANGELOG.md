@@ -1,9 +1,5 @@
 # Changelog
 
-## Unreleased
-- **Backup on disk.** Each finished lecture is also saved as a small zip in `Downloads/Udemy Download/_Backup/<course>/`. An extension problem, a reinstall or cleared browser data cannot touch it. Lectures saved earlier are backed up when you press **Continue**.
-- **Restore from backup** loads those files back, so they are not downloaded again.
-
 ## 1.12.2 - 2026-12-24
 - **Very large courses save as one working zip.** The zip can now be over 4 GB. Files are stored without compression, so it is a little larger than before.
 - **Saved lectures are kept** after the download, until you press **Remove**. A lost or damaged zip can be made again without downloading.

@@ -222,7 +222,7 @@ If you have cloned this repository locally, you can build and load the unpacked 
 2. Click the **Udemy Transcript Scrapper** icon. A side panel opens.
 3. Click **Start Download**. Keep the Udemy tab open until it finishes; you can use other tabs meanwhile. To download another course at the same time, open it in a second tab and press **Start Download** there. **Start all** and **Pause all** do this for every course at once. **Pause** and **Resume** are available while it runs; **Stop** ends it and keeps the finished lectures, so you can continue later from **Saved courses**.
 
-Slides are the slowest part, so a long course still takes a while and takes a lot of disk space. The zip is written when the whole course is done. Each finished lecture is also written to `Downloads/Udemy Download/_Backup/<course>/` (Chrome may ask once to allow multiple downloads). To bring them back, open any lecture, press **Restore from backup** and pick every file in that folder. Delete the folder yourself when you no longer need it. Saved lectures stay in the browser after the download (a large course can take tens of GB). **Remove** in the panel frees that space; it does not delete the zips in your Downloads folder.
+Slides are the slowest part, so a long course still takes a while and takes a lot of disk space. The zip is written when the whole course is done. Saved lectures stay in the browser after the download (a large course can take tens of GB). **Remove** in the panel frees that space; it does not delete the zips in your Downloads folder.
 
 ### What is inside a course zip
 

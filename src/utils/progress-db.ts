@@ -11,8 +11,6 @@ export interface SavedLecture {
   resources?: DownloadedResource[];
   /** set once the video is read; the note is null when the picture was blank */
   video?: { note: Blob | null; blank: boolean };
-  /** set once its backup file is on disk */
-  backedUp?: boolean;
 }
 
 const STORE = 'lectures';
@@ -49,9 +47,6 @@ const ofCourse = (courseId: number) => IDBKeyRange.bound([courseId], [courseId, 
 
 export const loadCourse = (courseId: number) =>
   run<SavedLecture[]>('readonly', (store) => store.getAll(ofCourse(courseId)), []);
-
-export const loadLecture = (courseId: number, lectureId: number) =>
-  run<SavedLecture | undefined>('readonly', (store) => store.get([courseId, lectureId]), undefined);
 
 export async function saveLecture(courseId: number, lectureId: number, part: Partial<SavedLecture>) {
   await run('readwrite', (store) => {

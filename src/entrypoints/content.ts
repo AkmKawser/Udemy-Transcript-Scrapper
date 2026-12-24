@@ -9,15 +9,13 @@ import {
 } from '@/utils/udemy-api';
 import { buildCourseFiles } from '@/utils/file-generator';
 import { courseFolder, safePath, ROOT_FOLDER } from '@/utils/course-folder';
-import { packLecture, backupName, BACKUP_FOLDER } from '@/utils/backup';
-import { showRestore } from '@/utils/restore';
 import { buildZipBlob, saveBlob } from '@/utils/zip-stream';
 import { unlockMedia } from '@/utils/media-unlock';
 import { captureLecture } from '@/utils/capture-controller';
 import { elapsed, timeLeft, Timing } from '@/utils/timing';
 import { countProgress, overallProgress, savedProgress, isVideo } from '@/utils/progress';
 import { courseHistory, removedCourses } from '@/utils/history';
-import { loadCourse, saveLecture, deleteCourse, loadLecture } from '@/utils/progress-db';
+import { loadCourse, saveLecture, deleteCourse } from '@/utils/progress-db';
 
 const CONCURRENCY = 5;
 // Each video being read takes memory and bandwidth
@@ -77,53 +75,6 @@ export default defineContentScript({
     };
 
     /**
-     * Starts a download into a folder and waits until Chrome has it on disk.
-     * 'blocked': it never started, e.g. multiple downloads are not allowed.
-     */
-    const saveFile = async (blob: Blob, name: string, folder: string, patience: number, backup = false) => {
-      const moved = await browser.runtime.sendMessage({ action: 'NAME_ZIP', name, folder, overwrite: backup });
-      // Without a folder (Firefox), hundreds of backups would flood Downloads
-      if (backup && !moved?.ok) return 'unknown';
-      const release = saveBlob(blob, name);
-      const since = Date.now();
-      while (true) {
-        const { state } = await browser.runtime.sendMessage({ action: 'ZIP_STATE', name, forget: backup });
-        if (state === 'complete') {
-          release();
-          return 'saved';
-        }
-        if (state === 'unknown') return 'unknown';
-        if (state === 'interrupted') return 'failed';
-        if (state === 'waiting' && Date.now() - since >= patience) return 'blocked';
-      }
-    };
-
-    // One backup file is written at a time, alongside the download
-    let backups = Promise.resolve();
-    let backupProblem = '';
-    const queueBackup = (courseId: number, item: { id: number; title: string; asset?: any }) => {
-      const courseTitle = document.title.split('|')[0].trim();
-      const url = courseUrl;
-      backups = backups.then(async () => {
-        if (backupProblem || orphaned()) return;
-        const kept = await loadLecture(courseId, item.id);
-        const hasVideo = isVideo({ ...item, type: 'lecture' });
-        if (!kept || kept.backedUp || kept.content === undefined || (hasVideo && !kept.video)) return;
-        const total = (await courseHistory.getValue())[courseId]?.total ?? 0;
-        const zip = await packLecture(
-          { courseId, lectureId: item.id, title: item.title, courseTitle, url, total, hasVideo },
-          kept
-        );
-        const folder = `${ROOT_FOLDER}/${BACKUP_FOLDER}/${courseFolder(courseTitle)}`;
-        const result = await saveFile(zip, backupName(item.title, item.id), folder, 60_000, true);
-        if (result === 'saved') await saveLecture(courseId, item.id, { backedUp: true });
-        else if (result === 'blocked') {
-          backupProblem = 'Backup is not being saved: allow multiple downloads for udemy.com, then press Continue.';
-        }
-      }).catch((err) => console.info('[Udemy Transcript Scrapper] Backup failed:', item.title, err));
-    };
-
-    /**
      * After the extension is reloaded or updated, this copy of the script stays in
      * the page but can no longer reach the extension. It stops instead of failing;
      * finished lectures are already kept in the page's database.
@@ -174,7 +125,6 @@ export default defineContentScript({
       }
       await setState({
         ...next,
-        warning: backupProblem || undefined,
         percent: undefined,
         ...shown,
         elapsedMs: timing.elapsedMs,
@@ -227,7 +177,6 @@ export default defineContentScript({
       isOffline = false;
       courseUrl = location.href;
       const myRun = ++runId;
-      backupProblem = '';
       // True for this run's leftovers too, once another run has started
       const stopped = () => isPaused || myRun !== runId;
       const halted = new Promise<void>((resolve) => (halt = resolve));
@@ -304,10 +253,6 @@ export default defineContentScript({
           throw new Error('Course ID not available. Cannot proceed with download.');
         }
 
-        for (const item of state.curriculum) {
-          if (item.type === 'lecture' && saved.has(item.id)) queueBackup(courseId, item);
-        }
-
         const curriculum = [...state.curriculum];
         let completedLectures = curriculum.filter(
           (i) => i.type === 'lecture' && i.isCompleted
@@ -380,7 +325,6 @@ export default defineContentScript({
                   content: curriculum[i].markdownContent,
                   resources,
                 });
-                queueBackup(courseId, item);
               }
               completedLectures++;
 
@@ -481,7 +425,6 @@ export default defineContentScript({
             await saveLecture(courseId, item.id, {
               video: { note: result.note, blank: !result.count },
             });
-            queueBackup(courseId, item);
             readVideos.add(item.id);
             failedVideos.delete(item.id);
             missing.delete(item);
@@ -542,13 +485,10 @@ export default defineContentScript({
           status: 'running',
           curriculum,
           completedLectures,
-          currentTask: 'Finishing the backup, then zipping the course...',
+          currentTask: 'Zipping the course...',
           logs,
           lastUpdated: Date.now(),
         });
-
-        await Promise.race([backups, halted]);
-        if (stopped()) return;
 
         isZipping = true;
         const zipName = `${courseFolder(state.courseTitle)}.zip`;
@@ -562,12 +502,22 @@ export default defineContentScript({
         const zip = await buildZipBlob(
           files.map((file) => ({ path: safePath(file.path), data: file.data }))
         );
+        const moved = await browser.runtime.sendMessage({ action: 'NAME_ZIP', name: zipName });
+        const release = saveBlob(zip, zipName);
         // A course is only "downloaded" once Chrome has the whole zip on disk
-        const result = await saveFile(zip, zipName, ROOT_FOLDER, 30 * 60_000);
-        if (result === 'failed' || result === 'blocked') {
-          throw new Error('Saving the zip failed. Your progress is kept; press Continue.');
+        for (let waited = 0; ; waited += 2) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          const { state: download } = await browser.runtime.sendMessage({ action: 'ZIP_STATE', name: zipName });
+          if (download === 'complete') {
+            release();
+            break;
+          }
+          if (download === 'unknown') break; // Firefox cannot tell
+          if (download === 'interrupted' || (download === 'waiting' && waited >= 30 * 60)) {
+            throw new Error('Saving the zip failed. Your progress is kept; press Continue.');
+          }
         }
-        const savedAt = result === 'saved' ? `Downloads/${ROOT_FOLDER}/${zipName}` : `Downloads/${zipName}`;
+        const savedAt = moved?.ok ? `Downloads/${ROOT_FOLDER}/${zipName}` : `Downloads/${zipName}`;
 
         // Mark as completed
         await save({
@@ -666,10 +616,6 @@ export default defineContentScript({
           start();
           unlockMedia().then((canRead) => sendResponse({ ok: true, canRead }));
           return true;
-        } else if (message.action === 'SHOW_RESTORE') {
-          showRestore();
-          sendResponse({ ok: true });
-          return false;
         } else if (message.action === 'UNLOCK') {
           unlockMedia().then((canRead) => sendResponse({ canRead }));
           return true;
