@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.2 - 2026-12-24
+- **Very large courses save as one working zip.** The zip can now be over 4 GB. Files are stored without compression, so it is a little larger than before.
+- **Saved lectures are kept** after the download, until you press **Remove**. A lost or damaged zip can be made again without downloading.
+- A course counts as downloaded only once Chrome has the whole zip on disk.
+- Reinstalling the extension no longer wipes saved lectures.
+- A course listed under **Saved courses** no longer also shows **Start Download**.
+- While the course list loads, the panel shows your saved progress instead of 0%.
+
 ## 1.12.1 - 2026-12-24
 - **Big courses start again.** Udemy answered "503" when asked for a course with hundreds of lectures at once; the list is now read in pages of 100, and a busy answer is tried again.
 
