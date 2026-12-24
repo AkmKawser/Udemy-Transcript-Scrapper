@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.1 - 2026-12-24
+- **Big courses start again.** Udemy answered "503" when asked for a course with hundreds of lectures at once; the list is now read in pages of 100, and a busy answer is tried again.
+
 ## 1.12.0 - 2026-12-23
 - **Courses download in background tabs.** Chrome would not load videos in a tab you were not looking at, so with two courses only the front one got its pictures.
 - **Start all** (neon green) and **Pause all** (neon orange) moved to the top of the panel.
