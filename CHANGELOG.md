@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.13.0 - 2026-12-24
 - **A second progress bar** once all lectures are in: **Zipping**, then **Saving**.
 
 ## 1.12.2 - 2026-12-24
