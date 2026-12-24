@@ -19,6 +19,10 @@ const els = {
   fill: getElement<HTMLElement>('fill'),
   percent: getElement<HTMLElement>('percent'),
   count: getElement<HTMLElement>('count'),
+  zip: getElement<HTMLElement>('zip'),
+  zipFill: getElement<HTMLElement>('zip-fill'),
+  zipPercent: getElement<HTMLElement>('zip-percent'),
+  zipLabel: getElement<HTMLElement>('zip-label'),
   task: getElement<HTMLElement>('task'),
   time: getElement<HTMLElement>('time'),
   start: getElement<HTMLButtonElement>('btn-start'),
@@ -111,6 +115,7 @@ function renderNewCourse(courseId: number, title: string) {
   els.percent.textContent = '0%';
   els.count.textContent = '';
   els.task.textContent = 'Ready to download this course.';
+  els.zip.classList.add('hidden');
   els.start.textContent = 'Start Download';
   els.start.classList.remove('hidden');
   els.resume.classList.add('hidden');
@@ -359,6 +364,14 @@ function render(state: ProcessingState) {
   els.count.textContent = state.totalLectures
     ? `${state.completedLectures} of ${state.totalLectures} lectures`
     : '';
+
+  const zip = state.status === 'running' ? state.zip : undefined;
+  els.zip.classList.toggle('hidden', !zip);
+  if (zip) {
+    els.zipFill.style.width = `${zip.percent}%`;
+    els.zipPercent.textContent = `${zip.percent}%`;
+    els.zipLabel.textContent = zip.label;
+  }
 
   // Buttons visibility
   els.start.classList.add('hidden');

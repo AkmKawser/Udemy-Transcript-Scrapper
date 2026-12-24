@@ -74,6 +74,8 @@ export interface ProcessingState {
   elapsedMs?: number;
   /** videos whose pictures could not be read, though trying later may work */
   incomplete?: number;
+  /** the second bar, shown once every lecture is in */
+  zip?: { label: 'Zipping' | 'Saving'; percent: number };
   runStartedAt?: number;
   expectedEnd?: number;
 }

@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **A second progress bar** once all lectures are in: **Zipping**, then **Saving**.
+
 ## 1.12.2 - 2026-12-24
 - **Very large courses save as one working zip.** The zip can now be over 4 GB. Files are stored without compression, so it is a little larger than before.
 - **Saved lectures are kept** after the download, until you press **Remove**. A lost or damaged zip can be made again without downloading.

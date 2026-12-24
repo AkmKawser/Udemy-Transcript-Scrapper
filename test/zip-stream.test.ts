@@ -21,3 +21,12 @@ test('buildZipBlob writes the CRC that unzip tools check', async () => {
   const bytes = new DataView(await blob.arrayBuffer());
   assert.equal(bytes.getUint32(14, true), 0xcbf43926); // the standard CRC-32 check value
 });
+
+test('buildZipBlob reports how much of the zip is done', async () => {
+  const seen: number[] = [];
+  await buildZipBlob(
+    [{ path: 'a', data: new Uint8Array(300) }, { path: 'b', data: new Uint8Array(100) }],
+    (percent) => seen.push(percent)
+  );
+  assert.deepEqual(seen, [75, 100]);
+});

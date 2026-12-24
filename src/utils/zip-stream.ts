@@ -38,7 +38,13 @@ const UTF8_NAMES = 0x800;
  * Builds one zip of any size (ZIP64 past 4 GB). Nothing is compressed, so the
  * zip only points at the files' Blobs instead of copying a whole course.
  */
-export async function buildZipBlob(entries: ZipEntry[]): Promise<Blob> {
+export async function buildZipBlob(
+  entries: ZipEntry[],
+  onProgress?: (percent: number) => void
+): Promise<Blob> {
+  const size = (data: ZipEntry['data']) => (data instanceof Blob ? data.size : data.length);
+  const total = entries.reduce((sum, entry) => sum + size(entry.data), 0);
+  let done = 0;
   const now = new Date();
   const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
   const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
@@ -68,6 +74,8 @@ export async function buildZipBlob(entries: ZipEntry[]): Promise<Blob> {
     directory.push(listed, name, extra);
     offset += header.length + name.length + data.size;
     directorySize += listed.length + name.length + extra.length;
+    done += data.size;
+    onProgress?.(total ? Math.floor((done / total) * 100) : 100);
   }
 
   const count = entries.length;

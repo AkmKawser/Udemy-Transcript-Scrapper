@@ -59,7 +59,10 @@ export default defineBackground(() => {
         sendResponse({ state: (globalThis as any).chrome?.downloads?.onDeterminingFilename ? 'waiting' : 'unknown' });
         return false;
       }
-      void browser.downloads.search({ id }).then(([item]) => sendResponse({ state: item?.state ?? 'interrupted' }));
+      void browser.downloads.search({ id }).then(([item]) => sendResponse({
+        state: item?.state ?? 'interrupted',
+        percent: item && item.totalBytes > 0 ? Math.floor((item.bytesReceived / item.totalBytes) * 100) : undefined,
+      }));
       return true;
     }
     if (message?.action === 'FETCH_BINARY' && typeof message.url === 'string') {

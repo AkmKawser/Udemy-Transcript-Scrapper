@@ -499,15 +499,37 @@ export default defineContentScript({
           slideNotes,
           skippedSlides
         );
+        // The second bar: saves are chained, so a late one cannot overwrite a newer one
+        let shownZip = '';
+        let zipSaves: Promise<void> = Promise.resolve();
+        const showZip = (label: 'Zipping' | 'Saving', percent: number) => {
+          if (shownZip === `${label} ${percent}`) return zipSaves;
+          shownZip = `${label} ${percent}`;
+          const next: ProcessingState = {
+            ...state,
+            status: 'running',
+            curriculum,
+            completedLectures,
+            zip: { label, percent },
+            currentTask: label === 'Zipping' ? 'Zipping the course...' : 'Saving the zip to your Downloads...',
+            logs,
+            lastUpdated: Date.now(),
+          };
+          return (zipSaves = zipSaves.then(() => save(next)));
+        };
+        void showZip('Zipping', 0);
         const zip = await buildZipBlob(
-          files.map((file) => ({ path: safePath(file.path), data: file.data }))
+          files.map((file) => ({ path: safePath(file.path), data: file.data })),
+          (percent) => void showZip('Zipping', percent)
         );
+        await showZip('Saving', 0);
         const moved = await browser.runtime.sendMessage({ action: 'NAME_ZIP', name: zipName });
         const release = saveBlob(zip, zipName);
         // A course is only "downloaded" once Chrome has the whole zip on disk
         for (let waited = 0; ; waited += 2) {
           await new Promise((resolve) => setTimeout(resolve, 2000));
-          const { state: download } = await browser.runtime.sendMessage({ action: 'ZIP_STATE', name: zipName });
+          const { state: download, percent } = await browser.runtime.sendMessage({ action: 'ZIP_STATE', name: zipName });
+          if (percent !== undefined) await showZip('Saving', percent);
           if (download === 'complete') {
             release();
             break;
@@ -523,6 +545,7 @@ export default defineContentScript({
         await save({
           ...state,
           status: 'completed',
+          zip: undefined,
           incomplete: missing.size,
           curriculum,
           completedLectures,
