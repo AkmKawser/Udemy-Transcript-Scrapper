@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **No more courses stuck at 99%.** Some 1080p videos never answered a jump to their very last split second, so their slides always failed. Pictures are now taken just before the end, with earlier frames as a fallback.
+
 ## 1.13.0 - 2026-12-24
 - **A second progress bar** once all lectures are in: **Zipping**, then **Saving**.
 

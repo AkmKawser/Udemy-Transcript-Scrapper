@@ -191,6 +191,16 @@ export function sampleTimes(duration: number): number[] {
   return times;
 }
 
+// Some streams end their picture before their stated length, and then never
+// answer a jump into that last split second
+const END_MARGIN = 0.25;
+
+/** Where to jump for the picture at `time`: earlier frames follow, in case one never answers. */
+export function seekTimes(time: number, duration: number): number[] {
+  const first = Math.max(0, Math.min(time, duration - END_MARGIN));
+  return [...new Set([first, Math.max(0, first - 1), Math.max(0, first - 3)])];
+}
+
 const LONGEST_SENTENCE = 12; // seconds; for captions without punctuation
 const PAUSE = 1.5; // seconds of silence that also end a sentence
 

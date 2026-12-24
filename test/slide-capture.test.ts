@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseVtt, diffRatio, isBlank, SlideTimeline, toSentences, buildSlidesMarkdown, pickMp4, sampleTimes, bestVariant, smallVariant, pickSmallMp4,
+  parseVtt, diffRatio, isBlank, SlideTimeline, toSentences, buildSlidesMarkdown, pickMp4, sampleTimes, bestVariant, smallVariant, pickSmallMp4, seekTimes,
 } from '../src/utils/slide-capture.ts';
 
 // Real thumbnail size: white slide, dark title bar, plus dark blocks [x, y, w, h]
@@ -134,4 +134,14 @@ test('pickSmallMp4 takes the smallest mp4 of at least 360', () => {
   const mp4 = (label: string) => ({ type: 'video/mp4', label, file: label });
   assert.equal(pickSmallMp4([mp4('720'), mp4('144'), mp4('360'), { type: 'application/x-mpegURL', label: 'auto', file: 'a' }]), '360');
   assert.equal(pickSmallMp4([mp4('144'), mp4('240')]), null);
+});
+
+test('seekTimes stays clear of the very end, where some streams never answer', () => {
+  // 1080p stream of a 404.12 s lecture: 404.07 hangs, 403.87 answers
+  assert.ok(seekTimes(404.07, 404.12)[0] <= 404.12 - 0.25);
+});
+
+test('seekTimes tries slightly earlier frames if one never answers', () => {
+  assert.deepEqual(seekTimes(10, 100), [10, 9, 7]);
+  assert.deepEqual(seekTimes(0, 100), [0]);
 });

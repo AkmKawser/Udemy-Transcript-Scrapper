@@ -8,6 +8,7 @@ import {
   SlideTimeline,
   buildSlidesMarkdown,
   sampleTimes,
+  seekTimes,
   THUMB_W,
   THUMB_H,
 } from './slide-capture';
@@ -98,8 +99,15 @@ async function download(
 }
 
 async function seek(video: HTMLVideoElement, time: number) {
-  if (Math.abs(video.currentTime - time) > 0.01) {
-    await waitFor(video, 'seeked', () => (video.currentTime = time));
+  const times = seekTimes(time, video.duration);
+  for (const [i, at] of times.entries()) {
+    if (Math.abs(video.currentTime - at) <= 0.01) return;
+    try {
+      await waitFor(video, 'seeked', () => (video.currentTime = at));
+      return;
+    } catch (err) {
+      if (i === times.length - 1) throw err;
+    }
   }
 }
 
