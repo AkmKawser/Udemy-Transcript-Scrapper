@@ -4,6 +4,7 @@ import { ProcessingState } from '@/utils/types';
 import { elapsed, formatDuration } from '@/utils/timing';
 import { courseHistory, removedCourses, CourseEntry } from '@/utils/history';
 import { isListed } from '@/utils/progress';
+import { protectedNotice } from '@/utils/protected';
 
 // Helper for safe element retrieval
 function getElement<T extends HTMLElement>(id: string): T {
@@ -24,6 +25,7 @@ const els = {
   zipPercent: getElement<HTMLElement>('zip-percent'),
   zipLabel: getElement<HTMLElement>('zip-label'),
   task: getElement<HTMLElement>('task'),
+  protected: getElement<HTMLElement>('protected'),
   time: getElement<HTMLElement>('time'),
   start: getElement<HTMLButtonElement>('btn-start'),
   resume: getElement<HTMLButtonElement>('btn-resume'),
@@ -115,6 +117,7 @@ function renderNewCourse(courseId: number, title: string) {
   els.percent.textContent = '0%';
   els.count.textContent = '';
   els.task.textContent = 'Ready to download this course.';
+  els.protected.classList.add('hidden');
   els.zip.classList.add('hidden');
   els.start.textContent = 'Start Download';
   els.start.classList.remove('hidden');
@@ -352,6 +355,9 @@ function render(state: ProcessingState) {
   // Text
   if (state.courseTitle) els.title.textContent = state.courseTitle;
   els.task.textContent = state.currentTask;
+  const notice = protectedNotice(state.protectedVideos);
+  els.protected.textContent = notice;
+  els.protected.classList.toggle('hidden', !notice);
   els.badge.textContent = state.status.toUpperCase();
   els.badge.classList.toggle('paused', state.status === 'paused');
   

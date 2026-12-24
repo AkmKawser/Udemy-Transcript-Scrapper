@@ -13,6 +13,7 @@ import {
   THUMB_H,
 } from './slide-capture';
 import { getLectureMedia } from './udemy-api';
+import { isProtectedError } from './protected';
 
 const WAIT_MS = 60_000; // two courses at once share the connection
 const DOWNLOAD_MS = 300_000;
@@ -227,7 +228,7 @@ export async function captureLecture(
   try {
     return await readLecture(...args);
   } catch (err) {
-    if (String(err).includes('copy protected')) throw err; // trying again cannot help
+    if (isProtectedError(err)) throw err; // trying again cannot help
     console.info('[Udemy Transcript Scrapper] Trying the lecture again:', err);
     return readLecture(...args);
   }

@@ -49,6 +49,16 @@ export default defineBackground(() => {
   };
 
   browser.runtime.onMessage.addListener((message: any, _sender, sendResponse) => {
+    if (message?.action === 'NOTIFY_PROTECTED' && typeof message.title === 'string') {
+      // Firefox builds have the same API; the id keeps one notice per course
+      void browser.notifications.create(`protected-${message.courseId}`, {
+        type: 'basic',
+        iconUrl: browser.runtime.getURL('/icons/128.png' as any),
+        title: 'Copy protected course',
+        message: `${message.title.replace(/^Course:\s*/, '')}: pictures cannot be taken from its videos. Transcripts and resources are still saved.`,
+      });
+      return false;
+    }
     if (message?.action === 'NAME_ZIP' && typeof message.name === 'string') {
       sendResponse({ ok: nameZip(message.name) });
       return false;

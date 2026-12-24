@@ -12,6 +12,7 @@ import {
   stringToBuffer,
 } from './helpers';
 import { parseVtt, pickMp4, bestVariant, smallVariant, pickSmallMp4, Cue } from './slide-capture';
+import { PROTECTED_MESSAGE } from './protected';
 import { htmlToMarkdown } from './html-to-markdown';
 import { fetchPaged } from './paged';
 
@@ -499,7 +500,7 @@ export const getLectureMedia = async (
   const data = await response.json();
 
   if (data.asset?.course_is_drmed) {
-    throw new Error('This video is copy protected, so its slides cannot be captured.');
+    throw new Error(PROTECTED_MESSAGE);
   }
   // The streaming version goes up to 1080p; the plain mp4 usually stops at 720p
   const videoUrls: string[] = [];

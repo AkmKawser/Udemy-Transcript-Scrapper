@@ -12,6 +12,7 @@ import { courseFolder, safePath, ROOT_FOLDER } from '@/utils/course-folder';
 import { buildZipBlob, saveBlob } from '@/utils/zip-stream';
 import { unlockMedia } from '@/utils/media-unlock';
 import { captureLecture } from '@/utils/capture-controller';
+import { isProtectedError } from '@/utils/protected';
 import { elapsed, timeLeft, Timing } from '@/utils/timing';
 import { countProgress, overallProgress, savedProgress, isVideo } from '@/utils/progress';
 import { courseHistory, removedCourses } from '@/utils/history';
@@ -394,6 +395,7 @@ export default defineContentScript({
 
         // Videos that failed for a reason that may pass
         const missing = new Set<any>();
+        const protectedIds = new Set<number>();
 
         // A slot is one of the videos the computer reads at a time, whichever course
         const readVideo = async (item: (typeof videos)[number], pos: number, slot: number) => {
@@ -435,7 +437,18 @@ export default defineContentScript({
             console.info('[Udemy Transcript Scrapper] Slides skipped:', item.title, err);
             skipped[pos] = `${item.title}: ${err.message}`;
             failedVideos.add(item.id);
-            if (!String(err.message).includes('copy protected')) missing.add(item);
+            if (!isProtectedError(err)) {
+              missing.add(item);
+              return;
+            }
+            protectedIds.add(item.id);
+            state.protectedVideos = protectedIds.size;
+            // Told once, as soon as the first one is found
+            if (protectedIds.size === 1) {
+              void browser.runtime
+                .sendMessage({ action: 'NOTIFY_PROTECTED', courseId, title: state.courseTitle })
+                .catch(() => undefined);
+            }
           }
         };
 
